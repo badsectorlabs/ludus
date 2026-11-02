@@ -108,6 +108,10 @@ func init() {
 		usersCollection.PasswordAuth.Enabled = true
 		usersCollection.OTP.Enabled = false
 
+		// Disable new-device login alert emails. With no mail server configured,
+		// PocketBase's attempt to send one delays every new login by ~15 seconds.
+		usersCollection.AuthAlert.Enabled = false
+
 		return app.Save(usersCollection)
 	}, nil)
 }
