@@ -8,20 +8,22 @@ variable "icon_path" {
   default = "icon.png"
 }
 
-variable "iso_checksum" {
-  type    = string
-  default = "sha512:ef04d0276850d70e4aaec0b55003628660e9631b26e35215a70ab3c8c707294a4b12731bc73c75a932902f703a7c278310ca99df28d6b36fb06d5618d8d0f678"
+data "http" "debian_checksums" {
+  url = "https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/SHA512SUMS"
+}
+
+locals {
+  # Capture the checksum and filename for the AMD64 netinst ISO (excludes the debian-edu and debian-mac variants).
+  debian_iso = regex(
+    "(?m)^([0-9a-fA-F]{128})[ \\t]+\\*?(debian-[0-9.]+-amd64-netinst\\.iso)\\r?$",
+    data.http.debian_checksums.body
+  )
 }
 
 # The operating system. Can be wxp, w2k, w2k3, w2k8, wvista, win7, win8, win10, l24 (Linux 2.4), l26 (Linux 2.6+), solaris or other. Defaults to other.
 variable "os" {
   type    = string
   default = "l26"
-}
-
-variable "iso_url" {
-  type    = string
-  default = "https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/debian-13.7.0-amd64-netinst.iso"
 }
 
 variable "vm_cpu_cores" {
@@ -76,6 +78,7 @@ variable "proxmox_pool" {
 variable "iso_storage_pool" {
   type = string
 }
+# Passed by the Ludus API but unused here since the main 688d0c8 merge; see the MERGE NOTE in boot_iso.
 variable "airgapped_install" {
   type    = bool
   default = false
@@ -93,6 +96,7 @@ variable "packer_http_bind_address" {
 
 locals {
   template_description = "Debian 13 template built ${legacy_isotime("2006-01-02 03:04:05")} username:password => debian:debian"
+  # Unused since the main 688d0c8 merge; kept for restoring air-gapped builds (see the MERGE NOTE in boot_iso).
   airgapped_iso_file = "${var.iso_storage_pool}:iso/debian-13.7.0-amd64-netinst.iso"
 }
 
@@ -113,11 +117,18 @@ source "proxmox-iso" "debian13" {
 
   boot_iso {
     type              = "ide"
-    iso_checksum      = var.iso_checksum
-    iso_file          = var.airgapped_install ? local.airgapped_iso_file : null
-    iso_url           = var.airgapped_install ? null : var.iso_url
-    iso_storage_pool  = var.iso_storage_pool
-    iso_download_pve  = var.airgapped_install ? null : true
+    # MERGE NOTE (main 688d0c8 into 2.4.0): main's runtime Debian 13 ISO lookup replaced the 2.4.0
+    # air-gapped ISO selection. data.http.debian_checksums always fetches cdimage.debian.org and
+    # Packer cannot make a data source conditional, so air-gapped Debian 13 builds fail until this
+    # is reworked. Removed 2.4.0 lines (var.iso_checksum/var.iso_url were also removed by main):
+    #   iso_checksum      = var.iso_checksum
+    #   iso_file          = var.airgapped_install ? local.airgapped_iso_file : null
+    #   iso_url           = var.airgapped_install ? null : var.iso_url
+    #   iso_download_pve  = var.airgapped_install ? null : true
+    iso_checksum      = "sha512:${local.debian_iso[0]}"
+    iso_url           = "https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/${local.debian_iso[1]}"
+    iso_storage_pool  = "${var.iso_storage_pool}"
+    iso_download_pve  = true
     unmount           = true
     keep_cdrom_device = false
   }
