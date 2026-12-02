@@ -41,6 +41,23 @@
   failed_when:
     - domain_creation.failed
     - "domain_creation.msg is defined and \"The specified argument 'CreateDNSDelegation' was not recognized\" not in domain_creation.msg"
+    - domain_creation.msg | default('') is not search("not a valid value for the (Forest|Domain)Mode", ignorecase=True)
+
+# Install-ADDSForest rejects functional levels the OS no longer supports (Windows Server 2025 requires WinThreshold or higher)
+# with an error that does not name the range config keys, so point the user at them.
+- name: Explain unsupported domain or forest functional level
+  ansible.builtin.fail:
+    msg: >-
+      {{ domain_creation.msg }} --
+      This Windows version does not support the configured functional levels
+      (ad_domain_functional_level: {{ defaults.ad_domain_functional_level }},
+      ad_forest_functional_level: {{ defaults.ad_forest_functional_level }}).
+      Windows Server 2025 requires WinThreshold (Windows Server 2016) or higher.
+      Set both 'ad_domain_functional_level' and 'ad_forest_functional_level' under 'defaults' in your range config
+      to 'WinThreshold' or 'Win2025', then deploy again.
+  when:
+    - domain_creation.msg is defined
+    - domain_creation.msg is search("not a valid value for the (Forest|Domain)Mode", ignorecase=True)
 
 - name: Reboot After Domain Creation
   ansible.windows.win_reboot:
