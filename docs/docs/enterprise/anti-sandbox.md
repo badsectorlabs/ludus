@@ -12,7 +12,7 @@ Ludus Enterprise can optionally include a plugin that enables the use of the Ant
 
 ## Installing the plugin
 
-With a license that includes the `ANTISANDBOX_PLUGIN` entitlement, an administrator installs the plugin from **Resources → Plugins → Official** by selecting **Install** on Anti-Sandbox. Ludus Enterprise does not install it automatically, and Ludus never updates it on its own. When a newer version is published, the Plugins page shows that an update is available and an administrator selects **Update** to install it. See [Official plugins](../developers/rpc-plugins.md#official-plugins).
+With a license that includes the `ANTISANDBOX_PLUGIN` entitlement, an administrator installs the plugin from **Resources → Plugins → Add plugin → Official** by selecting **Install** on Anti-Sandbox. Ludus Enterprise does not install it automatically, and Ludus never updates it on its own. When a newer version is published, the Plugins page shows that an update is available and an administrator selects **Update** to install it. See [Official plugins](../developers/rpc-plugins.md#official-plugins).
 
 ## What is a VM sandbox?
 

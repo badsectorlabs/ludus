@@ -61,7 +61,7 @@ flowchart TB
 
 ## Official plugins
 
-**Resources → Plugins → Official** lists plugins published by Bad Sector Labs. Every signed-in user can browse the catalog; only administrators can install, update, or uninstall official plugins.
+**Resources → Plugins → Add plugin → Official** lists plugins published by Bad Sector Labs. Every signed-in user can browse the catalog; only administrators can install, update, or uninstall official plugins.
 
 | Tier | Required license entitlement | Examples |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ flowchart TB
 
 Select **Install** on a plugin to download it, verify its signature, and start it. No approval step is needed: official packages are signed by Bad Sector Labs and count as approved. A plugin you cannot install shows why: missing license, missing entitlement, a Ludus version older than the plugin requires, or no permission. The Enterprise plugin is the one exception to manual installation: when the license grants `ENTERPRISE_PLUGIN` and the Enterprise plugin is not installed, Ludus installs it during its startup license check. If that fails, an administrator can install it from the catalog like any other plugin.
 
-- **Updates**: Ludus never updates a plugin on its own, and that includes the Enterprise plugin. When the catalog lists a newer version than the one installed, the Plugins page shows that an update is available. An administrator selects **Update** to download and verify the new version, and Ludus restarts the plugin on it. Ludus itself does not need a restart.
+- **Updates**: Ludus never updates a plugin on its own, and that includes the Enterprise plugin. When the catalog lists a newer version than the one installed, the plugin list on the Plugins page marks the plugin **Update available** with the new version and shows an **Update** button next to it (the same update is also offered in **Add plugin → Official**). An administrator selects **Update**, confirms the plugin's declared privileges, and Ludus downloads and verifies the new version and restarts the plugin on it. Ludus itself does not need a restart. Users who cannot apply the update see the indicator without the button; its tooltip says why.
 - **Uninstall**: administrators can uninstall official plugins from the plugins list. The Enterprise plugin cannot be uninstalled.
 - **Offline**: the catalog is cached on the server. If Ludus cannot reach the license server, the page shows the last downloaded catalog marked as stale. With no cached copy, the catalog cannot be shown.
 - **License lapse**: if the license expires or loses the required entitlement, the plugin stays installed but is not started. It shows as unavailable (`Requires the <CODE> entitlement`) and starts again once the license covers it.
@@ -79,7 +79,7 @@ Select **Install** on a plugin to download it, verify its signature, and start i
 ## Installing a plugin
 
 1. Open **Resources → Plugins** in the web UI.
-2. Upload the plugin's ZIP package or import a public GitHub release. Any user can upload.
+2. Select **Add plugin**, then upload the plugin's ZIP package on the **Upload ZIP** tab or import a public GitHub release on the **GitHub** tab. Any user can upload.
 3. An administrator reviews the declarations and selects **Activate**.
 
 For GitHub import, paste a repository URL, release-tag URL, or release ZIP asset URL. A repository URL selects the latest published release. If it has multiple ZIP assets, select the specific asset URL. Private releases and GitHub source archives are not supported. Imported packages follow the same validation and administrator approval flow as uploads.

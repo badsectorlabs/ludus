@@ -62,7 +62,7 @@ Once you have a license key, you can activate Ludus Pro/Enterprise by setting th
 license_key: 46C1CA-B11C52-80E9E7-19E436-FDDG1B-V3
 ```
 
-Once the license key is set, Ludus will check the license key on startup and if it is valid, it will activate the Ludus Pro/Enterprise features. With an Enterprise license, that startup check installs the Ludus Enterprise plugin if it is not installed yet. This happens once: Ludus never updates the Enterprise plugin, or any other plugin, on its own. When a newer version is available, **Resources → Plugins → Official** shows the update and an administrator selects **Update** to install it; the new version starts without restarting Ludus. Pro, Enterprise, and add-on plugins (such as [Anti-Sandbox](./anti-sandbox.md)) are installed by an administrator from the same page; see [Official plugins](../developers/rpc-plugins.md#official-plugins).
+Once the license key is set, Ludus will check the license key on startup and if it is valid, it will activate the Ludus Pro/Enterprise features. With an Enterprise license, that startup check installs the Ludus Enterprise plugin if it is not installed yet. This happens once: Ludus never updates the Enterprise plugin, or any other plugin, on its own. When a newer version is available, **Resources → Plugins → Add plugin → Official** shows the update and an administrator selects **Update** to install it; the new version starts without restarting Ludus. Pro, Enterprise, and add-on plugins (such as [Anti-Sandbox](./anti-sandbox.md)) are installed by an administrator from the same page; see [Official plugins](../developers/rpc-plugins.md#official-plugins).
 
 You can manually restart the Ludus services to have the license key check run again.
 
