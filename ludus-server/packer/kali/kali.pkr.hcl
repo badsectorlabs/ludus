@@ -1,3 +1,5 @@
+# Online lookup of the newest release. Ludus Enterprise's install-offline.sh replaces this file
+# with an air-gapped variant that builds from the pinned ISO it stages; keep the two in sync.
 data "http" "kali_checksums" {
   url = "https://cdimage.kali.org/current/SHA256SUMS"
 }
@@ -68,11 +70,6 @@ variable "proxmox_pool" {
 variable "iso_storage_pool" {
   type = string
 }
-# Passed by the Ludus API but unused here since the 2.3.10 merge; see the MERGE NOTE in boot_iso.
-variable "airgapped_install" {
-  type    = bool
-  default = false
-}
 variable "ansible_home" {
   type = string
 }
@@ -86,8 +83,6 @@ variable "packer_http_bind_address" {
 
 locals {
   template_description = "Kali Linux template built ${legacy_isotime("2006-01-02 03:04:05")} username:password => kali:kali"
-  # Unused since the 2.3.10 merge; kept for restoring air-gapped builds (see the MERGE NOTE in boot_iso).
-  airgapped_iso_file = "${var.iso_storage_pool}:iso/kali-linux-2026.1-installer-netinst-amd64.iso"
 }
 
 source "proxmox-iso" "kali" {
@@ -115,14 +110,6 @@ source "proxmox-iso" "kali" {
 
   boot_iso {
     type              = "ide"
-    # MERGE NOTE (2.3.10 into 2.4.0): main's runtime Kali ISO lookup replaced the 2.4.0
-    # air-gapped ISO selection. data.http.kali_checksums always fetches cdimage.kali.org and
-    # Packer cannot make a data source conditional, so air-gapped Kali builds fail until this
-    # is reworked. Removed 2.4.0 lines (var.iso_checksum/var.iso_url were also removed by main):
-    #   iso_checksum      = var.iso_checksum
-    #   iso_file          = var.airgapped_install ? local.airgapped_iso_file : null
-    #   iso_url           = var.airgapped_install ? null : var.iso_url
-    #   iso_download_pve  = var.airgapped_install ? null : true
     iso_checksum      = "sha256:${local.kali_iso[0]}"
     iso_url           = "https://cdimage.kali.org/current/${local.kali_iso[1]}"
     iso_storage_pool  = "${var.iso_storage_pool}"

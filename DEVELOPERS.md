@@ -350,6 +350,15 @@ Supplied license keys are retained rather than replaced by the interactive
 community default. Keep the native offline flags compatible; for an
 incompatible change, update the Enterprise installer in the same release.
 
+The public Debian 13 and Kali Packer definitions look up the newest ISO with a
+Packer `data "http"` source, which Packer runs even when the build would not
+use it. `install-offline.sh` therefore ships air-gapped variants of those two
+files in its `packer/` directory and copies them into the LXC after a
+successful install or migration. When either public file changes, update its
+variant in the same release; when an `airgappedISOFilenames` entry for either
+template changes, update the variant's pinned name and checksum. The
+Enterprise installer tests fail when they drift.
+
 Public `install.sh` and `install-beta.sh` reject `--airgapped`, `--offline`,
 `--iso-directory`, `--license-file`, and `--bginfo-file`. `--template-file`
 remains available for CI/development and does not enable the air-gap
@@ -357,10 +366,11 @@ workflow. Offline installation supports fresh installs and host migrations,
 not updates of an existing LXC. Use `--version` or a correctly named local
 archive; missing versions never fall back to public discovery.
 
-An approved offline distribution must contain `install-offline.sh`, the
-matching `ludus-installer`, the LXC archive, every pinned ISO, `bginfo.exe`, a
-signed checksum manifest and its detached signature, and a trusted
-verification public key. The manifest must cover the native installer and all
+An approved offline distribution must contain `install-offline.sh` and its
+`packer/` directory, the matching `ludus-installer`, the LXC archive, every
+pinned ISO, `bginfo.exe`, a signed checksum manifest and its detached
+signature, and a trusted verification public key. The manifest must cover the
+native installer, the air-gapped Packer definitions, and all
 supplied media, including `bginfo.exe`, the optional Enterprise package ZIP,
 offline licenses, and imported state archives. Site-specific CA certificates
 remain separate inputs. Do not add `install-offline.sh` to public installer

@@ -8,6 +8,8 @@ variable "icon_path" {
   default = "icon.png"
 }
 
+# Online lookup of the newest point release. Ludus Enterprise's install-offline.sh replaces this
+# file with an air-gapped variant that builds from the pinned ISO it stages; keep the two in sync.
 data "http" "debian_checksums" {
   url = "https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/SHA512SUMS"
 }
@@ -78,11 +80,6 @@ variable "proxmox_pool" {
 variable "iso_storage_pool" {
   type = string
 }
-# Passed by the Ludus API but unused here since the main 688d0c8 merge; see the MERGE NOTE in boot_iso.
-variable "airgapped_install" {
-  type    = bool
-  default = false
-}
 variable "ansible_home" {
   type = string
 }
@@ -96,8 +93,6 @@ variable "packer_http_bind_address" {
 
 locals {
   template_description = "Debian 13 template built ${legacy_isotime("2006-01-02 03:04:05")} username:password => debian:debian"
-  # Unused since the main 688d0c8 merge; kept for restoring air-gapped builds (see the MERGE NOTE in boot_iso).
-  airgapped_iso_file = "${var.iso_storage_pool}:iso/debian-13.7.0-amd64-netinst.iso"
 }
 
 source "proxmox-iso" "debian13" {
@@ -117,14 +112,6 @@ source "proxmox-iso" "debian13" {
 
   boot_iso {
     type              = "ide"
-    # MERGE NOTE (main 688d0c8 into 2.4.0): main's runtime Debian 13 ISO lookup replaced the 2.4.0
-    # air-gapped ISO selection. data.http.debian_checksums always fetches cdimage.debian.org and
-    # Packer cannot make a data source conditional, so air-gapped Debian 13 builds fail until this
-    # is reworked. Removed 2.4.0 lines (var.iso_checksum/var.iso_url were also removed by main):
-    #   iso_checksum      = var.iso_checksum
-    #   iso_file          = var.airgapped_install ? local.airgapped_iso_file : null
-    #   iso_url           = var.airgapped_install ? null : var.iso_url
-    #   iso_download_pve  = var.airgapped_install ? null : true
     iso_checksum      = "sha512:${local.debian_iso[0]}"
     iso_url           = "https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/${local.debian_iso[1]}"
     iso_storage_pool  = "${var.iso_storage_pool}"

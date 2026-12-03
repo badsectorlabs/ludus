@@ -28,10 +28,10 @@ import (
 const guestInstaller = "/opt/ludus/install/ludus-installer"
 
 var airgappedISOFilenames = []string{
-	"debian-13.7.0-amd64-netinst.iso",
+	"debian-13.8.0-amd64-netinst.iso",
 	"debian-11.7.0-amd64-netinst.iso",
 	"debian-12.14.0-amd64-netinst.iso",
-	"kali-linux-2026.1-installer-netinst-amd64.iso",
+	"kali-linux-2026.3-installer-netinst-amd64.iso",
 	"22621.525.220925-0207.ni_release_svc_refresh_CLIENTENTERPRISEEVAL_OEMRET_x64FRE_en-us.iso",
 	"SERVER_EVAL_x64FRE_en-us.iso",
 	"virtio-win-0.1.240.iso",

@@ -397,15 +397,17 @@ manifest before running it in offline mode. It does not source or require
 
 Stage the following on a connected preparation system:
 
-- `install-offline.sh` and the matching `ludus-installer` executable.
+- `install-offline.sh`, its `packer/` directory of air-gapped template
+  definitions, and the matching `ludus-installer` executable.
 - The versioned `ludus-<version>-debian13-amd64.tar.zst` appliance.
 - Every pinned ISO listed by `airgappedISOFilenames` in the root
   `ludus-installer/` module, including both VirtIO images, in one local directory.
 - `bginfo.exe` from `https://live.sysinternals.com/bginfo.exe`. The appliance
   does not include BgInfo; Ludus copies it to Windows range VMs.
 - A SHA-256 manifest, its detached signature, and a trusted release-signing
-  public key. The manifest must cover `ludus-installer`, the appliance, all ISOs,
-  `bginfo.exe`,
+  public key. The manifest must cover `ludus-installer`, the air-gapped
+  template definitions (`debian13.pkr.hcl`, `kali.pkr.hcl`), the appliance,
+  all ISOs, `bginfo.exe`,
   and any plugin, offline license, or state archive supplied to the installer.
 - Any site-specific CA certificate required by the environment.
 
@@ -483,10 +485,10 @@ The current built-in template inputs are:
 
 | Template | Required installation media and sources |
 | --- | --- |
-| Debian 13 | `debian-13.7.0-amd64-netinst.iso` and a Debian 13 APT repository |
+| Debian 13 | `debian-13.8.0-amd64-netinst.iso` and a Debian 13 APT repository |
 | Debian 11 | `debian-11.7.0-amd64-netinst.iso` and a Debian 11 APT repository |
 | Debian 12 | `debian-12.14.0-amd64-netinst.iso` and a Debian 12 APT repository |
-| Kali | `kali-linux-2026.1-installer-netinst-amd64.iso`, a Kali package repository, and the pinned KasmVNC package bundled with the template |
+| Kali | `kali-linux-2026.3-installer-netinst-amd64.iso`, a Kali package repository, and the pinned KasmVNC package bundled with the template |
 | Windows 11 Enterprise 22H2 | Windows Enterprise evaluation ISO and `virtio-win-0.1.240.iso` |
 | Windows Server 2022 | Windows Server evaluation ISO and `virtio-win-0.1.229.iso` |
 
@@ -498,9 +500,15 @@ ISO URL to an internal server.
 :::warning
 
 The offline installer verifies and stages all pinned ISOs in the selected shared
-pool and sets `airgapped_install: true`. The built-in Packer definitions then use
-local ISO volume IDs instead of their public download URLs. Custom template
-definitions may still contain external URLs: mirror or replace those sources,
+pool and sets `airgapped_install: true`. The built-in Debian 12 and Windows
+Packer definitions then use local ISO volume IDs instead of their public
+download URLs. The public Debian 13 and Kali definitions look up the newest ISO
+online, so `install-offline.sh` replaces them in the LXC with air-gapped
+variants that build from the pinned ISOs. A later `ludus-server --update`
+restores the public definitions; copy the two files from the distribution's
+`packer/` directory back to `/opt/ludus/packer/` in the LXC with `pct push`.
+Custom template definitions may still contain
+external URLs: mirror or replace those sources,
 or import compatible Proxmox templates built elsewhere. Staging ISOs does not
 provide the package repositories used later in the guest installation.
 
