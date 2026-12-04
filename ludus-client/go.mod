@@ -3,6 +3,7 @@ module ludus
 go 1.25.0
 
 require (
+	github.com/badsectorlabs/go-log v0.0.0-20261204205438-d15c497ae35e
 	github.com/briandowns/spinner v1.23.1
 	github.com/charmbracelet/bubbles v1.0.0
 	github.com/charmbracelet/bubbletea v1.3.10
@@ -16,7 +17,6 @@ require (
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	github.com/spf13/viper v1.19.0
-	github.com/withmandala/go-log v0.1.0
 	github.com/zalando/go-keyring v0.2.5
 	golang.org/x/term v0.41.0
 )

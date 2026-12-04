@@ -103,6 +103,37 @@ SOFTWARE.
 ```
 
 
+## github.com/badsectorlabs/go-log
+
+* Version: v0.0.0-20261204205438-d15c497ae35e
+* License: [MIT](https://github.com/badsectorlabs/go-log/blob/d15c497ae35e/LICENSE)
+
+```
+MIT License
+
+Copyright (c) 2026 Bad Sector Labs
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+```
+
+
 ## github.com/briandowns/spinner
 
 * Version: v1.23.1
@@ -1088,8 +1119,8 @@ SOFTWARE.
 
 ## github.com/google/go-querystring/query
 
-* Version: v1.1.0
-* License: [BSD-3-Clause](https://github.com/google/go-querystring/blob/v1.1.0/LICENSE)
+* Version: v1.2.0
+* License: [BSD-3-Clause](https://github.com/google/go-querystring/blob/v1.2.0/LICENSE)
 
 ```
 Copyright (c) 2013 Google. All rights reserved.
@@ -2965,36 +2996,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
-
-```
-
-
-## github.com/withmandala/go-log
-
-* Version: v0.1.0
-* License: [Unknown](Unknown)
-
-```
-
-```
-
-
-## github.com/withmandala/go-log/buffer
-
-* Version: v0.1.0
-* License: [Unknown](Unknown)
-
-```
-
-```
-
-
-## github.com/withmandala/go-log/colorful
-
-* Version: v0.1.0
-* License: [Unknown](Unknown)
-
-```
 
 ```
 
