@@ -6,21 +6,16 @@ sidebar_position: 1
 
 :::warning
 
-Ludus requires a Proxmox VE 8 or 9 host. The installer runs the Ludus server in an unprivileged LXC on that host, and range machines run as normal Proxmox VMs.
+Ludus requires a Proxmox VE host. The installer runs the Ludus server in an unprivileged LXC on that host, and range machines run as normal Proxmox VMs.
 If you are starting from bare metal, a cloud VM, or another hypervisor, [install Proxmox VE first](../deployment-options/bare-metal.mdx#install-proxmox-ve), then return to this page.
 
 :::
 
-:::danger
-
-Ludus is not supported on hosts that are connected to the network via WiFi. Please connect via ethernet.
-
-:::
 
 Ludus can **only** be installed on a host that meets the following requirements:
 
 - x86_64 (aka amd64 aka 64-bit "Intel") CPU with a [Passmark](https://www.cpubenchmark.net/cpu_list.php) score > 6,000
-- Proxmox VE 8 or 9, installed from the Proxmox VE ISO or on top of Debian (see [Bare Metal](../deployment-options/bare-metal.mdx#install-proxmox-ve)). For an existing Proxmox installation or cluster, see [Proxmox](../deployment-options/proxmox.md).
+- Proxmox VE, installed from the Proxmox VE ISO or on top of Debian (see [Bare Metal](../deployment-options/bare-metal.mdx#install-proxmox-ve)).
 - Supports virtualization - vmx or svm in /proc/cpuinfo (nested virtualization is supported, but has a performance penalty)
 - Has at least 32 GB of RAM
 - Has at least 200 GB of disk space (fast NVMe recommended)
@@ -61,11 +56,10 @@ chmod +x install.sh
 
 The `install.sh` script installs the `ludus` client and optionally shell completions for bash or zsh.
 It selects the latest stable tag, ignoring tags containing `-beta`.
-On an amd64 Proxmox VE 8 or 9 host, it then offers to install the Ludus server. On any other system, including macOS and Debian without Proxmox, it installs only the client.
+On an amd64 Proxmox VE host, it then offers to install the Ludus server. On any other system, including macOS and Debian without Proxmox, it installs only the client.
 
 Answer `y` to start the interactive installer. It shows the license, a settings form, and a final review; nothing is changed until you select **Install**.
-The installer creates the Ludus LXC without rebooting the host. See the [LXC installer guide](../deployment-options/proxmox-lxc.md)
-for each setting, non-interactive options, and cluster requirements.
+The installer creates the Ludus LXC without rebooting the host.
 
 When the install finishes, the summary shows the Ludus API and web UI addresses, and three commands that configure the `ludus` client with the initial admin's API key:
 

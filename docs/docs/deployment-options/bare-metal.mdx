@@ -8,73 +8,17 @@ Ludus works best on a "bare metal" machine. This can be a rented cloud "bare met
 
 Relatively inexpensive small form factor (SFF) computers excel as Ludus hosts (i.e. [Intel NUCs](https://www.intel.com/content/www/us/en/products/details/nuc.html), [Minisforums](https://store.minisforum.com/), [Beelink](https://www.bee-link.com/), [GMKTec](https://www.gmktec.com/), etc.)
 
-Cloud providers also offer dedicated or "bare metal" servers (i.e. [Contabo](https://contabo.com/en/dedicated-servers/), [Hetzner](https://www.hetzner.com/dedicated-rootserver?country=us&ram_from=32), [Equinix](https://deploy.equinix.com/product/bare-metal/), [Vultr](https://www.vultr.com/products/bare-metal/), etc.)
+Cloud providers also offer dedicated or "bare metal" servers (i.e. [Contabo](https://contabo.com/en/dedicated-servers/), [Hetzner](https://www.hetzner.com/dedicated-rootserver?country=us&ram_from=32), [Vultr](https://www.vultr.com/products/bare-metal/), etc.)
 
 When looking for a Ludus host, try to get as much RAM as possible, followed by as many fast cores as possible, and finally as much fast NVMe as you can.
 
-## Our current recommendation
-
-A sheet of powerful mini PC options is available [here](https://docs.google.com/spreadsheets/d/1zhh-F_U5_bBFd4Udyz5ZIW7-zPSXckX08bThQFqqI80/edit?usp=sharing).
-
-We have been using the GMKTec NucBox K8 (AMD Ryzen 7 8845HS 8c/16t base 3.8Ghz boost 5.1Ghz), 96 GB of 5600MHz RAM, and 2x 2TB PCIe 4.0 NVMe in RAID0.
-
-While the GMKTec K9 has more cores (14c/18t) it has a lower passmark score (21572) compared to the K8 (29242) due to 10 cores being efficiency cores.
-
-2x 2TB is overkill, and 2x 1TB in RAID0 would likely be enough for most use cases.
-
-![K8](/img/hardware/k8.jpeg)
-
-### Buy
-
-All Amazon links are affiliate links, thank you for supporting Ludus development.
-
-Hardware base:
-
-- ~[Bare bones K8](https://www.gmktec.com/products/amd-ryzen-7-8845hs-mini-pc-nucbox-k8) - Will need RAM and NVMe from below~ No longer available from GMKTec
-
-- [Bare bones K8 Plus](https://www.gmktec.com/products/amd-ryzen-7-8845hs-mini-pc-nucbox-k8-plus) - Will need RAM and NVMe from below
-
-- [Bare bones K6](https://www.gmktec.com/products/amd-ryzen-7-7840hs-mini-pc-nucbox-k6) - Basically the same as the K8 but with a 7000 series GPU, will need RAM and NVMe from below
-
-OR
-
-- [Pre-Configured K8+ 64GB/1TB at Amazon](https://amzn.to/4ixCsih) - If you buy this variant you don't need anything else below but only have 64GB RAM and a single NVMe
-
-RAM Options:
-
-128GB
-
-- [Crucial 128GB 5600MHz DDR5](https://amzn.to/4ijGeeQ)
-
-96GB
-
-- [Mushkin Redline 96GB 5600MHz DDR5](https://amzn.to/4dar7Cm)
-- [Crucial 96GB 5600MHz DDR5](https://amzn.to/3UvXofE)
-
-64GB
-
-- [Silicon Power 64GB 5600MHz DDR5](https://amzn.to/3JAjXKc)
-- [Crucial 64GB 5600MHz DDR5](https://amzn.to/3QhebAM)
-- [Mushkin Redline 64GB 5600MHz DDR5](https://amzn.to/4b4uDgh)
-
-NVMe Options (Look for Gen4 with ~7,000MB/s speeds):
-
-- [Samsung 990 Pro 1TB](https://amzn.to/3WeIH1P)
-- [Crucial T500 1TB](https://amzn.to/49X3r1o)
-- [WD Black 1TB](https://amzn.to/3xNpYAp)
-
-NVMe Heatsinks:
-
-- [Low profile copper heatsink](https://amzn.to/3WbxGhS)
-
-
 ## Install Proxmox VE
 
-Ludus requires Proxmox VE 8 or 9. Install Proxmox VE on the machine first, then install Ludus on it.
+Ludus requires Proxmox VE. Install Proxmox VE on the machine first, then install Ludus on it.
 
 1. Install Proxmox VE using one of these methods:
-   - **Proxmox VE ISO (recommended):** download the [Proxmox VE ISO](https://www.proxmox.com/en/downloads/proxmox-virtual-environment/iso), write it to a USB drive, and follow the [Proxmox VE installation guide](https://pve.proxmox.com/wiki/Installation). If you have multiple drives, open **Options** on the target disk screen and select ZFS RAID0 across them for greater speed. RAID0 has no redundancy: losing one drive loses the pool.
-   - **On top of Debian:** if your provider only offers Debian images, install Debian and then follow the Proxmox guide for your Debian release: [Proxmox VE 9 on Debian 13 (Trixie)](https://pve.proxmox.com/wiki/Install_Proxmox_VE_on_Debian_13_Trixie) or [Proxmox VE 8 on Debian 12 (Bookworm)](https://pve.proxmox.com/wiki/Install_Proxmox_VE_on_Debian_12_Bookworm).
+   - **Proxmox VE ISO (recommended):** download the [Proxmox VE ISO](https://www.proxmox.com/en/downloads/proxmox-virtual-environment/iso), write it to a USB drive, and follow the [Proxmox VE installation guide](https://pve.proxmox.com/wiki/Installation). If you have multiple drives, open **Options** on the target disk screen and select ZFS RAID0 across them for greater speed. RAID0 has no redundancy: losing one drive loses the pool (but its fast!).
+   - **On top of Debian:** if your provider only offers Debian images, install Debian and then follow the Proxmox guide for your Debian release: [Proxmox VE 9 on Debian 13 (Trixie)](https://pve.proxmox.com/wiki/Install_Proxmox_VE_on_Debian_13_Trixie).
 2. Give the Proxmox host a static IP address, and set aside a second unused static IP address on the same network for the Ludus container. If the host has only one public address, see [Hosts with a single public address](./proxmox-lxc.md#hosts-with-a-single-public-address).
 3. Confirm you can sign in to the Proxmox web interface at `https://<proxmox-host>:8006`.
 
@@ -82,3 +26,12 @@ Ludus requires Proxmox VE 8 or 9. Install Proxmox VE on the machine first, then 
 
 Follow [Install Ludus](../quick-start/install-ludus) on the Proxmox host.
 
+## Example Hardware
+
+A sheet of powerful mini PC options is available [here](https://docs.google.com/spreadsheets/d/1zhh-F_U5_bBFd4Udyz5ZIW7-zPSXckX08bThQFqqI80/edit?usp=sharing) [Note: Stopped updating in fall of 2025 since prices got depressing]
+
+We have been using the GMKTec NucBox K8 (AMD Ryzen 7 8845HS 8c/16t base 3.8Ghz boost 5.1Ghz), 96 GB of 5600MHz RAM, and 2x 2TB PCIe 4.0 NVMe in RAID0. 
+
+We also have 5x Minisforums MS-A2 machines that work great as Ludus hosts.
+
+![K8](/img/hardware/k8.jpeg)

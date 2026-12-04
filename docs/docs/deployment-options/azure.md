@@ -21,8 +21,8 @@ In order to select the NVMe disk controller, the `Security type` must be set to 
 
 Ludus requires Proxmox VE, so install Proxmox VE on the Azure VM first.
 
-1. Deploy the VM. The template below uses Debian 12, which supports Proxmox VE 8. Use a Debian 13 image for Proxmox VE 9.
-2. Install Proxmox VE by following [Proxmox VE 8 on Debian 12 (Bookworm)](https://pve.proxmox.com/wiki/Install_Proxmox_VE_on_Debian_12_Bookworm) or [Proxmox VE 9 on Debian 13 (Trixie)](https://pve.proxmox.com/wiki/Install_Proxmox_VE_on_Debian_13_Trixie). Leave the VM's network interface as Azure configured it; do not move its address onto a bridge.
+1. Deploy the VM. Use a Debian 13 image for Proxmox VE 9.
+2. Install Proxmox VE by following [Proxmox VE 9 on Debian 13 (Trixie)](https://pve.proxmox.com/wiki/Install_Proxmox_VE_on_Debian_13_Trixie). Leave the VM's network interface as Azure configured it; do not move its address onto a bridge.
 3. Create a private NAT bridge for the Ludus container as described in [Hosts with a single public address](./proxmox-lxc.md#hosts-with-a-single-public-address).
 4. Follow [Install Ludus](../quick-start/install-ludus) on the Proxmox host. Set the WireGuard endpoint to the Azure instance's public IP.
 5. Allow UDP 51820 in the Azure network security group for the Ludus instance in order to use WireGuard. The parameters below only allow SSH.
@@ -216,8 +216,8 @@ These json files can be used to automate the deployment of a small Ludus compati
                     },
                     "imageReference": {
                         "publisher": "debian",
-                        "offer": "debian-12",
-                        "sku": "12-gen2",
+                        "offer": "debian-13",
+                        "sku": "13-gen2",
                         "version": "latest"
                     },
                     "diskControllerType": "[parameters('diskControllerType')]"
