@@ -471,8 +471,25 @@ func ListAllRanges(e *core.RequestEvent) error {
 
 	user := e.Get("user").(*models.User)
 	if !user.IsAdmin() {
-		// Get range details for each accessible range
-		ranges = user.Ranges()
+		// Direct and group-shared ranges: the same set HasRangeAccess allows.
+		accessibleRanges, err := GetAccessibleRangesForUser(user)
+		if err != nil {
+			return JSONError(e, http.StatusInternalServerError, err.Error())
+		}
+		// A range shared both directly and through a group is listed once.
+		seenRangeNumbers := make(map[int]bool, len(accessibleRanges))
+		for _, accessibleRange := range accessibleRanges {
+			if seenRangeNumbers[accessibleRange.RangeNumber] {
+				continue
+			}
+			seenRangeNumbers[accessibleRange.RangeNumber] = true
+			rangeObj, err := GetRangeObjectByNumber(accessibleRange.RangeNumber)
+			if err != nil {
+				logger.Error(fmt.Sprintf("Error finding accessible range %s: %s", accessibleRange.RangeID, err.Error()))
+				continue
+			}
+			ranges = append(ranges, rangeObj)
+		}
 	} else {
 		// Admin gets all ranges
 		rangeRecords, err := app.FindAllRecords("ranges")
