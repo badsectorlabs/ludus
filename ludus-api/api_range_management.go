@@ -477,12 +477,12 @@ func ListAllRanges(e *core.RequestEvent) error {
 			return JSONError(e, http.StatusInternalServerError, err.Error())
 		}
 		// A range shared both directly and through a group is listed once.
-		seenRangeNumbers := make(map[int]bool, len(accessibleRanges))
+		seenRangeNumbers := make(map[int]struct{}, len(accessibleRanges))
 		for _, accessibleRange := range accessibleRanges {
-			if seenRangeNumbers[accessibleRange.RangeNumber] {
+			if _, seen := seenRangeNumbers[accessibleRange.RangeNumber]; seen {
 				continue
 			}
-			seenRangeNumbers[accessibleRange.RangeNumber] = true
+			seenRangeNumbers[accessibleRange.RangeNumber] = struct{}{}
 			rangeObj, err := GetRangeObjectByNumber(accessibleRange.RangeNumber)
 			if err != nil {
 				logger.Error(fmt.Sprintf("Error finding accessible range %s: %s", accessibleRange.RangeID, err.Error()))
