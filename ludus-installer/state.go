@@ -468,9 +468,17 @@ func migrationDatabase(root string, values map[string]interface{}) (migrationMan
 			rows.Close()
 			return m, errors.New("PocketBase contains a VM without a valid range")
 		}
-		if v.VMID < 100 || v.Name == "" || seen[v.VMID] {
+		if seen[v.VMID] {
 			rows.Close()
-			return m, errors.New("PocketBase contains invalid or duplicate VM identities")
+			return m, errors.New("PocketBase contains duplicate VM identities (VMID %s) in range %s. To resolve this list the range (`ludus -r %s list`) or click on the range in the web UI.", v.VMID, v.RangeID, v.RangeID)
+		}
+		else if v.Name == "" {
+			rows.Close()
+			return m, errors.New("PocketBase contains a VM with an empty name (VMID %s) in range %s. To resolve this list the range (`ludus -r %s list`) or click on the range in the web UI.", v.VMID, v.RangeID, v.RangeID)
+		}
+		else if v.VMID < 100 {
+			rows.Close()
+			return m, errors.New("PocketBase contains a VM with an invalid VMID (%s) in range %s. To resolve this list the range (`ludus -r %s list`) or click on the range in the web UI.", v.VMID, v.RangeID, v.RangeID)
 		}
 		seen[v.VMID] = true
 		m.VMs = append(m.VMs, v)
