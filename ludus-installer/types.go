@@ -15,6 +15,7 @@ type Options struct {
 	NoPrompt           bool
 	MigrateHost        bool
 	SkipVerification   bool
+	SkipChecks         bool
 	VerifyProxmoxTLS   bool
 	TemplateFile       string
 	ISODirectory       string

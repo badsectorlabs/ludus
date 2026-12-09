@@ -127,7 +127,7 @@ handoff() {
   fi
   # Preserve only documented defaults, not the caller's whole privileged environment.
   handoff_env=("LUDUS_RELEASE_CHANNEL=$channel" "R2_BUCKET_BASE_URL=$release_base")
-  for name in LUDUS_INSTALLER_BINARY LUDUS_R2_BASE TEMPLATE_FILE NO_PROMPT MIGRATE_HOST SKIP_VERIFICATION VERIFY_PROXMOX_TLS \
+  for name in LUDUS_INSTALLER_BINARY LUDUS_R2_BASE TEMPLATE_FILE NO_PROMPT MIGRATE_HOST SKIP_VERIFICATION SKIP_CHECKS VERIFY_PROXMOX_TLS \
     VMID LXC_HOSTNAME STORAGE LXC_ROOTFS_SIZE LXC_BRIDGE LXC_VLAN_TAG ETH0_IP ETH0_GW LXC_NAMESERVER \
     ENDPOINTS TOKEN_ID TOKEN_SECRET WG_EP WG_PORT NO_WG_FORWARD VM_STORAGE VM_STORAGE_FORMAT ISO_STORAGE LICENSE \
     CA_CERTIFICATE ENTERPRISE_PLUGIN CHECKSUM_FILE CHECKSUM_SIGNATURE CHECKSUM_PUBLIC_KEY IMPORT_DB \
@@ -160,7 +160,7 @@ The client is installed first; servers are offered only on Linux/amd64 Proxmox 8
 --server-only, --migrate-host and --template-file skip client installation.
 --no-prompt uses supplied flags/environment defaults without interactive prompts.
 Server options (all handled by the Go installer):
-  --template-file PATH  --migrate-host  --import-db PATH
+  --template-file PATH  --migrate-host  --skip-checks  --import-db PATH
   --vmid N  --hostname NAME  --storage NAME  --rootfs-size GIB
   --bridge NAME  --vlan-tag N  --ip STATIC_CIDR  --gw IP  --nameserver IP
   --endpoints "URL ..."  --token-id ID  --token-secret SECRET  --verify-proxmox-tls
@@ -178,7 +178,7 @@ EOF
     --migrate-host) server_only=1; server_args+=("$1"); shift;;
     --template-file) template=${2:?--template-file requires a path}; server_only=1; server_args+=("$1" "$2"); shift 2;;
     --no-prompt) no_prompt=1; server_args+=("$1"); shift;;
-    --skip-verification|--verify-proxmox-tls|--no-wg-forward|--no-wg-forward=*) server_args+=("$1"); shift;;
+    --skip-verification|--skip-checks|--verify-proxmox-tls|--no-wg-forward|--no-wg-forward=*) server_args+=("$1"); shift;;
     --airgapped|--offline|--iso-directory|--license-file|--bginfo-file) fail "$1 requires the Ludus Enterprise install-offline.sh";;
     --vm-storage|--vm-storage-format|--iso-storage|--ca-certificate|--enterprise-plugin|--checksum-file|--checksum-signature|--checksum-public-key|--token-id|--token-secret|--vmid|--hostname|--storage|--rootfs-size|--bridge|--vlan-tag|--ip|--gw|--nameserver|--endpoints|--import-db|--wg-endpoint|--wg-port|--license)
       [[ $# -ge 2 ]] || fail "$1 requires a value"

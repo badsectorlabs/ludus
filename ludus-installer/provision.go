@@ -35,6 +35,11 @@ func provisionInstall(ctx context.Context, opts *Options, inv *Inventory, migrat
 		return err
 	}
 	defer artifacts.close()
+	if migration != nil {
+		if err := migration.DownloadPlugins(ctx, artifacts); err != nil {
+			return err
+		}
+	}
 	// A download or interactive session can take a long time. Never change a
 	// token or guest on the strength of the earlier inventory snapshot.
 	if err := ensureVMIDAvailable(ctx, opts.VMID); err != nil {
@@ -382,7 +387,6 @@ func guestConfiguration(opts *Options, migrating bool, encryptionKey string) ([]
 		"wireguard_port":            opts.WireGuardPort,
 		"sdn_zone":                  zone,
 		"host_managed_network":      migrating || opts.HostManagedNetwork,
-		"license_key":               opts.License,
 		"expose_admin_port":         false,
 		"port":                      opts.APIPort,
 		"admin_port":                opts.AdminPort,
@@ -393,6 +397,11 @@ func guestConfiguration(opts *Options, migrating bool, encryptionKey string) ([]
 	}
 	if opts.Offline {
 		configuration["airgapped_install"] = true
+	}
+	// A state import keeps the archived license key unless the installer
+	// supplies one; migration's form and --license always supply it.
+	if opts.ImportDB == "" || opts.Provided["license"] || opts.License != "community" {
+		configuration["license_key"] = opts.License
 	}
 	return yaml.Marshal(configuration)
 }
@@ -438,9 +447,12 @@ func stageGuestInputs(ctx context.Context, opts *Options, artifacts *installArti
 			return err
 		}
 	}
-	if artifacts.plugin != "" {
-		if err := installGuestEnterprisePackage(ctx, opts.VMID, artifacts.plugin); err != nil {
-			return fmt.Errorf("install Enterprise plugin package: %w", err)
+	for _, plugin := range []struct{ id, archive string }{{enterprisePluginID, artifacts.enterprise}, {antisandboxPluginID, artifacts.antisandbox}} {
+		if plugin.archive == "" {
+			continue
+		}
+		if err := installGuestPluginPackage(ctx, opts.VMID, plugin.id, plugin.archive); err != nil {
+			return fmt.Errorf("install %s plugin package: %w", plugin.id, err)
 		}
 	}
 	if artifacts.ca != "" {

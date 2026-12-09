@@ -357,7 +357,7 @@ share a single migrated fixture. All cases inherit the common assertions above.
   egress denial, permitted NAT egress, and blocked infrastructure access. Test an explicitly
   allowed and denied destination; successful ping to one gateway is insufficient.
 - **NET-08 · P0 · F4:** Automatic private management network and explicit bridge/static
-  IP/gateway. Test overlapping routes, occupied `.49`, preexisting `ludusmg`, and exhausted
+  IP/gateway. Test overlapping routes, occupied `.49`, preexisting `ludusmgmt`, and exhausted
   automatic /30 candidates. Valid networks work; collisions fail without changing the uplink.
 - **NET-09 · P0 · F5:** Restart LXC services, reboot LXC, reboot nested Proxmox, and reload
   nested networking/firewall. Expect one persistent forwarding service, no duplicate NAT

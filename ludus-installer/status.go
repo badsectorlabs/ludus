@@ -30,6 +30,10 @@ var localStatusClient = &http.Client{
 }
 
 func statusRequest(ctx context.Context, port int, path, key string) ([]byte, error) {
+	return localAPIRequest(ctx, localStatusClient, port, path, key)
+}
+
+func localAPIRequest(ctx context.Context, client *http.Client, port int, path, key string) ([]byte, error) {
 	if port < 1 || port > 65535 || !strings.HasPrefix(path, "/") {
 		return nil, fmt.Errorf("invalid local API request")
 	}
@@ -40,7 +44,7 @@ func statusRequest(ctx context.Context, port int, path, key string) ([]byte, err
 	if key != "" {
 		request.Header.Set("X-API-KEY", key)
 	}
-	response, err := localStatusClient.Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		return nil, fmt.Errorf("local API on port %d is unavailable", port)
 	}

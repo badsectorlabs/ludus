@@ -202,7 +202,7 @@ func TestConfigurationRejectsUnsafeEndpointsAndStorage(t *testing.T) {
 func TestPlannedMigrationBridgeRequiresMigrationContext(t *testing.T) {
 	inv := configurationInventory()
 	opts := configurationOptions(t)
-	opts.Bridge = "ludusmg"
+	opts.Bridge = "ludusmgmt"
 	if err := validateField("LXC_BRIDGE", opts.Bridge, opts, inv); err == nil {
 		t.Fatal("fresh install accepted an unavailable management bridge")
 	}

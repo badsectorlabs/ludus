@@ -59,6 +59,7 @@ func parseOptions(args []string, getenv func(string) string, output io.Writer) (
 	boolean(&opts.NoPrompt, "no-prompt", "NO_PROMPT", "install without interactive prompts using supplied flags and defaults")
 	boolean(&opts.MigrateHost, "migrate-host", "MIGRATE_HOST", "migrate an existing host installation, preserving state and endpoints")
 	boolean(&opts.SkipVerification, "skip-verification", "SKIP_VERIFICATION", "explicit development-only bypass of local media signature verification")
+	boolean(&opts.SkipChecks, "skip-checks", "SKIP_CHECKS", "migration: skip the range VM configuration and NIC attachment checks")
 	boolean(&opts.VerifyProxmoxTLS, "verify-proxmox-tls", "VERIFY_PROXMOX_TLS", "validate Proxmox endpoint certificates from the LXC")
 	text(&opts.TemplateFile, "template-file", "TEMPLATE_FILE", "", "local LXC appliance template")
 	text(&opts.ISODirectory, "iso-directory", "ISO_DIRECTORY", "", "offline directory containing all required template ISOs")

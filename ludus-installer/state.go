@@ -93,7 +93,8 @@ var migrationNICName = regexp.MustCompile(`^net[0-9]+$`)
 func migrationProxmoxInventory(ranges []migrationRange, get func(string, interface{}) error) ([]migrationProxmoxVM, error) {
 	result := []migrationProxmoxVM{}
 	seen := map[int]bool{}
-	for _, r := range ranges {
+	progress := newLoopProgress()
+	for i, r := range ranges {
 		var pool struct {
 			Members []struct {
 				VMID int    `json:"vmid"`
@@ -136,6 +137,7 @@ func migrationProxmoxInventory(ranges []migrationRange, get func(string, interfa
 			vm.IsRouter = nat && internal
 			result = append(result, vm)
 		}
+		progress.step("Read the Proxmox VM configuration of %d of %d ranges", i+1, len(ranges))
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].VMID < result[j].VMID })
 	return result, nil
@@ -314,6 +316,23 @@ func migrationOptionalCopy(src, dst string) error {
 	return migrationCopyTree(src, dst)
 }
 
+// migrationDuplicateVMError reports duplicate rows in the legacy vms table, a
+// cache that overlapping range refreshes can leave behind. Listing each of
+// Ranges through the legacy API rebuilds it.
+type migrationDuplicateVMError struct {
+	VMID    int
+	RangeID string
+	Ranges  []migrationRange
+}
+
+func (e *migrationDuplicateVMError) Error() string {
+	return migrationVMProblem(fmt.Sprintf("duplicate VM identities (VMID %d)", e.VMID), e.RangeID)
+}
+
+func migrationVMProblem(problem, rangeID string) string {
+	return fmt.Sprintf("PocketBase contains %s in range %s. To resolve this, list the range (`ludus -r %s list`) or click on the range in the web UI.", problem, rangeID, rangeID)
+}
+
 func migrationDatabase(root string, values map[string]interface{}) (migrationManifest, error) {
 	m := migrationManifest{Version: 1, Ranges: []migrationRange{}, VMs: []migrationVM{}}
 	var err error
@@ -457,28 +476,32 @@ func migrationDatabase(root string, values map[string]interface{}) (migrationMan
 		return m, err
 	}
 	rows.Close()
-	rows, err = db.Query("SELECT v.proxmoxID,r.rangeNumber,v.isRouter,v.name FROM vms v LEFT JOIN ranges r ON v.range=r.id ORDER BY v.proxmoxID")
+	rows, err = db.Query("SELECT v.proxmoxID,r.rangeNumber,r.rangeID,v.isRouter,v.name FROM vms v LEFT JOIN ranges r ON v.range=r.id ORDER BY v.proxmoxID")
 	if err != nil {
 		return m, errors.New("PocketBase VM schema is incompatible")
 	}
 	seen := map[int]bool{}
 	for rows.Next() {
 		var v migrationVM
-		if err := rows.Scan(&v.VMID, &v.RangeNumber, &v.IsRouter, &v.Name); err != nil {
+		var rangeID string
+		if err := rows.Scan(&v.VMID, &v.RangeNumber, &rangeID, &v.IsRouter, &v.Name); err != nil {
 			rows.Close()
 			return m, errors.New("PocketBase contains a VM without a valid range")
 		}
 		if seen[v.VMID] {
 			rows.Close()
-			return m, errors.New("PocketBase contains duplicate VM identities (VMID %s) in range %s. To resolve this list the range (`ludus -r %s list`) or click on the range in the web UI.", v.VMID, v.RangeID, v.RangeID)
+			return m, &migrationDuplicateVMError{VMID: v.VMID, RangeID: rangeID, Ranges: m.Ranges}
 		}
-		else if v.Name == "" {
-			rows.Close()
-			return m, errors.New("PocketBase contains a VM with an empty name (VMID %s) in range %s. To resolve this list the range (`ludus -r %s list`) or click on the range in the web UI.", v.VMID, v.RangeID, v.RangeID)
+		problem := ""
+		switch {
+		case v.Name == "":
+			problem = fmt.Sprintf("a VM with an empty name (VMID %d)", v.VMID)
+		case v.VMID < 100:
+			problem = fmt.Sprintf("a VM with an invalid VMID (%d)", v.VMID)
 		}
-		else if v.VMID < 100 {
+		if problem != "" {
 			rows.Close()
-			return m, errors.New("PocketBase contains a VM with an invalid VMID (%s) in range %s. To resolve this list the range (`ludus -r %s list`) or click on the range in the web UI.", v.VMID, v.RangeID, v.RangeID)
+			return m, errors.New(migrationVMProblem(problem, rangeID))
 		}
 		seen[v.VMID] = true
 		m.VMs = append(m.VMs, v)
@@ -897,7 +920,10 @@ func migrationSnapshotDatabase(source, destination string) error {
 	return db.Close()
 }
 
-func migrationCollect(stage string, live bool) (migrationManifest, error) {
+// migrationCollect validates the installation and, with checkVMs, each range
+// VM against Proxmox. Without that inventory, the LXC takes router names from
+// the database.
+func migrationCollect(stage string, live, checkVMs bool) (migrationManifest, error) {
 	values, err := migrationReadYAML("/opt/ludus/config.yml")
 	if err != nil {
 		return migrationManifest{}, err
@@ -951,15 +977,17 @@ func migrationCollect(stage string, live bool) (migrationManifest, error) {
 	if err != nil {
 		return m, err
 	}
-	m.Inventory, err = migrationProxmoxInventory(m.Ranges, func(path string, result interface{}) error {
-		b, err := exec.Command("pvesh", "get", path, "--output-format", "json").Output()
+	if checkVMs {
+		m.Inventory, err = migrationProxmoxInventory(m.Ranges, func(path string, result interface{}) error {
+			b, err := exec.Command("pvesh", "get", path, "--output-format", "json").Output()
+			if err != nil {
+				return err
+			}
+			return json.Unmarshal(b, result)
+		})
 		if err != nil {
-			return err
+			return m, err
 		}
-		return json.Unmarshal(b, result)
-	})
-	if err != nil {
-		return m, err
 	}
 	m.RouterTemplate, err = migrationRouterTemplate("/opt/ludus/ansible/server-config.yml", "/opt/ludus/ansible/range-management/ludus.yml")
 	if err != nil {
@@ -1048,9 +1076,9 @@ func migrationInventory(stage string) ([]migrationFile, error) {
 	})
 	return files, err
 }
-func exportMigrationState(destination string, infoOnly, live bool) (err error) {
+func exportMigrationState(destination string, infoOnly, live, checkVMs bool) (err error) {
 	if infoOnly {
-		m, err := migrationCollect("", false)
+		m, err := migrationCollect("", false, checkVMs)
 		if err != nil {
 			return err
 		}
@@ -1066,7 +1094,7 @@ func exportMigrationState(destination string, infoOnly, live bool) (err error) {
 		return err
 	}
 	defer os.RemoveAll(stage)
-	m, err := migrationCollect(stage, live)
+	m, err := migrationCollect(stage, live, checkVMs)
 	if err != nil {
 		return err
 	}
@@ -1266,13 +1294,14 @@ func migrationExtract(archive, stage string) error {
 }
 
 func migrationMergeConfig(old, generated map[string]interface{}) (map[string]interface{}, error) {
-	// Copy only explicit platform settings from the installer. Absence in the
-	// original must not accidentally inherit a generated encryption/license key.
+	// Copy only explicit platform settings from the installer, and a license
+	// key when it supplied one. Absence in the original must not accidentally
+	// inherit a generated encryption key.
 	merged := make(map[string]interface{}, len(old)+len(generated))
 	for key, value := range old {
 		merged[key] = value
 	}
-	for _, key := range []string{"proxmox_node", "proxmox_hostname", "proxmox_endpoints", "proxmox_token_id", "proxmox_token_secret", "proxmox_invalid_cert", "proxmox_user_realm", "proxmox_vm_storage_pool", "proxmox_vm_storage_format", "proxmox_iso_storage_pool", "ludus_nat_interface", "ludus_nat_ip", "ludus_nat_gateway", "ludus_dns_server", "sdn_zone", "vxlan_tag_base", "host_managed_network", "airgapped_install", "tls_cert_file", "tls_key_file"} {
+	for _, key := range []string{"proxmox_node", "proxmox_hostname", "proxmox_endpoints", "proxmox_token_id", "proxmox_token_secret", "proxmox_invalid_cert", "proxmox_user_realm", "proxmox_vm_storage_pool", "proxmox_vm_storage_format", "proxmox_iso_storage_pool", "ludus_nat_interface", "ludus_nat_ip", "ludus_nat_gateway", "ludus_dns_server", "sdn_zone", "vxlan_tag_base", "host_managed_network", "airgapped_install", "tls_cert_file", "tls_key_file", "license_key"} {
 		if value, ok := generated[key]; ok {
 			merged[key] = value
 		}

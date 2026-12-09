@@ -216,7 +216,7 @@ func newInstallerForm(opts *Options, inv *Inventory, width, height int) (*instal
 			field = selectField
 		} else {
 			input := huh.NewInput().Key(spec.key).Title(title).Description(hint).Value(&m.values[i])
-			if spec.key == "LICENSE" && m.values[i] != "community" || spec.key == "ADMIN_PASSWORD" || spec.key == "ADMIN_PASSWORD_CONFIRM" {
+			if spec.key == "ADMIN_PASSWORD" || spec.key == "ADMIN_PASSWORD_CONFIRM" {
 				input.EchoMode(huh.EchoModePassword)
 			}
 			m.inputs[spec.key] = input
@@ -336,11 +336,6 @@ func (m *installerFormModel) synchronize() {
 		}
 		m.formatSelect.Options(formats...).Value(&m.values[uiVMStorageFormat])
 		m.lastVMStorage = m.values[uiVMStorage]
-	}
-	if m.values[uiLicense] == "community" {
-		m.inputs["LICENSE"].EchoMode(huh.EchoModeNormal)
-	} else {
-		m.inputs["LICENSE"].EchoMode(huh.EchoModePassword)
 	}
 }
 
@@ -498,15 +493,9 @@ func (m *installerFormModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // prepareEdit reports whether the focused field accepts typed or pasted input.
-// Huh caches its group view during Update, so the license is masked before a
-// key replacing "community" can render in plaintext.
 func (m *installerFormModel) prepareEdit() bool {
-	key := installerUIFields[m.focusedIndex()].key
-	if m.locked(key) {
+	if m.locked(installerUIFields[m.focusedIndex()].key) {
 		return false
-	}
-	if key == "LICENSE" {
-		m.inputs["LICENSE"].EchoMode(huh.EchoModePassword)
 	}
 	m.errorText = ""
 	return true
@@ -639,7 +628,7 @@ func (m *installerFormModel) shown(index int) string {
 		}
 		return "disabled"
 	}
-	if (installerUIFields[index].key == "LICENSE" && value != "community" || index == uiAdminPassword) && value != "" {
+	if index == uiAdminPassword && value != "" {
 		return "********"
 	}
 	if value == "" {

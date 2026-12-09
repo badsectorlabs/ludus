@@ -110,7 +110,7 @@ func TestWireGuardPersistentRulesReplaceOnlyLudusRules(t *testing.T) {
 }
 
 func TestMigrationWireGuardOptOutPreservesAPIAndJournal(t *testing.T) {
-	c := migrationNetworkPlan{Bridge: "ludusmg", IP: "172.31.255.2/30", Uplink: "vmbr0", Port: 8080, AdminPort: 8081, ExposeAdminPort: true, WireGuardPort: 51820, NoWireGuardForward: true}
+	c := migrationNetworkPlan{Bridge: "ludusmgmt", IP: "172.31.255.2/30", Uplink: "vmbr0", Port: 8080, AdminPort: 8081, ExposeAdminPort: true, WireGuardPort: 51820, NoWireGuardForward: true}
 	data, err := json.Marshal(Migration{Options: &Options{TokenSecret: "never-save-options"}, Network: c})
 	if err != nil {
 		t.Fatal(err)

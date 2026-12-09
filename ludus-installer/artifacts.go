@@ -315,15 +315,16 @@ func fetchReleaseManifest(ctx context.Context, opts *Options, base, name, direct
 }
 
 type installArtifacts struct {
-	directory  string
-	template   string
-	installer  string
-	plugin     string
-	ca         string
-	license    string
-	bginfo     string
-	state      string
-	isoDigests map[string][sha256.Size]byte
+	directory   string
+	template    string
+	installer   string
+	enterprise  string
+	antisandbox string
+	ca          string
+	license     string
+	bginfo      string
+	state       string
+	isoDigests  map[string][sha256.Size]byte
 }
 
 func (a *installArtifacts) close() {
@@ -409,7 +410,7 @@ func prepareArtifacts(ctx context.Context, opts *Options) (_ *installArtifacts, 
 		source, name string
 		target       *string
 	}{
-		{opts.EnterprisePlugin, "ludus-enterprise.zip", &artifacts.plugin},
+		{opts.EnterprisePlugin, "ludus-enterprise.zip", &artifacts.enterprise},
 		{opts.LicenseFile, "license.lic", &artifacts.license},
 		{opts.BgInfoFile, "bginfo.exe", &artifacts.bginfo},
 		{opts.ImportDB, "ludus-import.tar.gz", &artifacts.state},
@@ -419,8 +420,8 @@ func prepareArtifacts(ctx context.Context, opts *Options) (_ *installArtifacts, 
 			return nil, err
 		}
 	}
-	if artifacts.plugin != "" {
-		if err := validateEnterprisePackage(artifacts.plugin); err != nil {
+	if artifacts.enterprise != "" {
+		if err := validatePluginPackage(artifacts.enterprise, enterprisePluginID); err != nil {
 			return nil, err
 		}
 	}

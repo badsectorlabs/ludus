@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +22,9 @@ import (
 const migrationInstalledBinary = "/usr/local/libexec/ludus-installer"
 const migrationForwardUnit = "/etc/systemd/system/ludus-lxc-forwarding.service"
 const migrationGuestBinary = "/opt/ludus/install/ludus-installer"
+
+// Legacy Enterprise installed Anti-Sandbox as a Go plugin of the admin service.
+const migrationLegacyAntisandbox = "/opt/ludus/plugins/enterprise/admin/ludus-antisandbox.so"
 
 type Migration struct {
 	Options         *Options                      `json:"-"`
@@ -45,6 +50,10 @@ type Migration struct {
 	BridgeRules     []migrationFirewallRule       `json:"bridge_rules"`
 	lock            *os.File
 	bridgeProcess   *os.Process
+	// The appliance cannot run legacy Go plugins; DownloadPlugins fetches
+	// their packages with the confirmed license key.
+	downloadEnterprise  bool
+	downloadAntisandbox bool
 }
 
 func planMigration(ctx context.Context, opts *Options) (*Migration, error) {
@@ -62,13 +71,32 @@ func planMigration(ctx context.Context, opts *Options) (*Migration, error) {
 	if err := migrationCheckSDNPending(ctx); err != nil {
 		return nil, err
 	}
-	info, err := migrationCollect("", false)
+	if opts.SkipChecks {
+		logWarning("Skipping the range VM configuration and NIC attachment checks (--skip-checks)")
+		logStep("Validating the Ludus database")
+	} else {
+		logStep("Validating the Ludus database and the Proxmox configuration of each range VM")
+	}
+	var info migrationManifest
+	if err := migrationResyncing(ctx, func() (err error) {
+		info, err = migrationCollect("", false, !opts.SkipChecks)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	legacyKey, err := migrationLegacyLicenseKey()
 	if err != nil {
 		return nil, err
 	}
-	if info.RequiresPlugin && opts.EnterprisePlugin == "" {
-		return nil, errors.New("this install requires the Enterprise plugin package (--enterprise-plugin ZIP); the old Go plugin cannot be reused")
+	// --license replaces the legacy key; otherwise the form starts with it.
+	if !opts.Provided["license"] {
+		opts.License = legacyKey
 	}
+	downloadEnterprise := info.RequiresPlugin && opts.EnterprisePlugin == ""
+	if downloadEnterprise && migrationDownloadKey(opts) == "" {
+		return nil, errors.New("this install requires the Enterprise plugin package (--enterprise-plugin ZIP); the old Go plugin cannot be reused, and the package cannot be downloaded offline or without a license key")
+	}
+	logStep("Reading the network configuration of every Proxmox node and VM")
 	network, err := inspectMigrationNetwork(ctx, opts, info)
 	if err != nil {
 		return nil, err
@@ -77,7 +105,8 @@ func planMigration(ctx context.Context, opts *Options) (*Migration, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := &Migration{Options: opts, Info: info, Network: network, OriginalSDN: sdn, ChangedNICs: map[int]bool{}, Helpers: map[string]string{}}
+	m := &Migration{Options: opts, Info: info, Network: network, OriginalSDN: sdn, ChangedNICs: map[int]bool{}, Helpers: map[string]string{},
+		downloadEnterprise: downloadEnterprise, downloadAntisandbox: fileExists(migrationLegacyAntisandbox)}
 	if opts.WireGuardEndpoint == "" {
 		opts.WireGuardEndpoint = info.WireguardEndpoint
 	}
@@ -101,6 +130,112 @@ func planMigration(ctx context.Context, opts *Options) (*Migration, error) {
 	opts.IP = network.IP
 	opts.Gateway = network.Gateway
 	return m, nil
+}
+
+// migrationLegacyLicenseKey returns the legacy configuration's license key, or
+// "community" when it has none.
+func migrationLegacyLicenseKey() (string, error) {
+	values, err := migrationReadYAML("/opt/ludus/config.yml")
+	if err != nil {
+		return "", err
+	}
+	key, err := migrationString(values, "license_key", "")
+	if err != nil {
+		return "", err
+	}
+	if key == "" {
+		return "community", nil
+	}
+	return key, nil
+}
+
+// migrationDownloadKey returns the license key that authorizes plugin
+// downloads, "" when there is none or the migration is offline.
+func migrationDownloadKey(opts *Options) string {
+	if opts.Offline || opts.License == "community" {
+		return ""
+	}
+	return opts.License
+}
+
+// DownloadPlugins downloads the packages that replace the legacy Go plugins.
+// Enterprise is required for the state import. Anti-Sandbox can be installed
+// from the official plugins after migration, so failing to get it only warns.
+func (m *Migration) DownloadPlugins(ctx context.Context, artifacts *installArtifacts) error {
+	key := migrationDownloadKey(m.Options)
+	releases := newPluginReleases(key, m.Options.Version)
+	if m.downloadEnterprise {
+		if key == "" {
+			return errors.New("the Enterprise plugin package cannot be downloaded offline or without a license key; supply --enterprise-plugin ZIP")
+		}
+		logStep("Downloading the Enterprise plugin package")
+		filename := filepath.Join(artifacts.directory, enterprisePluginID+".zip")
+		if err := releases.download(ctx, enterprisePlugin, filename); err != nil {
+			return fmt.Errorf("download the Enterprise plugin package (or supply --enterprise-plugin ZIP): %w", err)
+		}
+		artifacts.enterprise = filename
+	}
+	if !m.downloadAntisandbox {
+		return nil
+	}
+	const later = "install it from Resources → Plugins → Add plugin → Official after migration"
+	if key == "" {
+		logWarning("The Anti-Sandbox plugin cannot be downloaded offline or without a license key; %s", later)
+		return nil
+	}
+	logStep("Downloading the Anti-Sandbox plugin package")
+	filename := filepath.Join(artifacts.directory, antisandboxPluginID+".zip")
+	if err := releases.download(ctx, antisandboxPlugin, filename); err != nil {
+		logWarning("Could not download the Anti-Sandbox plugin package (%v); %s", err, later)
+		return nil
+	}
+	artifacts.antisandbox = filename
+	return nil
+}
+
+// The legacy server refreshes a range from Proxmox within about ten seconds.
+var migrationResyncClient = &http.Client{Timeout: 2 * time.Minute, Transport: localStatusClient.Transport, CheckRedirect: localStatusClient.CheckRedirect}
+
+// migrationResyncing runs collect against the live legacy server. When collect
+// finds duplicate VM rows, it lists every range through the legacy API, which
+// rebuilds each range's rows from Proxmox, and runs collect once more.
+func migrationResyncing(ctx context.Context, collect func() error) error {
+	err := collect()
+	var duplicate *migrationDuplicateVMError
+	if !errors.As(err, &duplicate) {
+		return err
+	}
+	logWarning("The Ludus database lists VMID %d more than once (range %s); listing every range to resync it, then retrying", duplicate.VMID, duplicate.RangeID)
+	if err := migrationResyncRanges(ctx, duplicate.Ranges); err != nil {
+		return fmt.Errorf("resync the Ludus database: %w", err)
+	}
+	return collect()
+}
+
+// migrationResyncRanges lists each range as ROOT on the legacy API port, as
+// `ludus -r RANGE list` does. A range that cannot be listed only warns: the
+// next collection decides whether the database is consistent.
+func migrationResyncRanges(ctx context.Context, ranges []migrationRange) error {
+	config, err := os.ReadFile("/opt/ludus/config.yml")
+	if err != nil {
+		return err
+	}
+	port, _, err := statusPorts(config)
+	if err != nil {
+		return err
+	}
+	key, err := os.ReadFile(statusInstallDir + "/root-api-key")
+	if err != nil {
+		return err
+	}
+	// The legacy server refreshes at most one range per request.
+	for _, r := range ranges {
+		logStep("Listing range %s to resync the Ludus database", r.ID)
+		if _, err := localAPIRequest(ctx, migrationResyncClient, port, "/api/v2/range?"+url.Values{"rangeID": {r.ID}}.Encode(), strings.TrimSpace(string(key))); err != nil {
+			logWarning("Could not list range %s: %v", r.ID, err)
+		}
+	}
+	return nil
 }
 func migrationCheckSDNPending(ctx context.Context) error {
 	// Vendor introspection is necessary: pending SDN is parsed state, not *.new files.
@@ -176,6 +311,7 @@ func (m *Migration) Prepare(ctx context.Context) error {
 	if _, err := exec.LookPath("conntrack"); err != nil && !m.Options.NoWireGuardForward {
 		return errors.New("migration WireGuard forwarding requires conntrack")
 	}
+	logStep("Re-checking the Ludus installation and Proxmox network before changing the host")
 	lock, err := migrationAcquireLock()
 	if err != nil {
 		return err
@@ -184,8 +320,11 @@ func (m *Migration) Prepare(ctx context.Context) error {
 	if err = migrationCheckSDNPending(ctx); err != nil {
 		return err
 	}
-	current, err := migrationCollect("", false)
-	if err != nil {
+	var current migrationManifest
+	if err = migrationResyncing(ctx, func() (err error) {
+		current, err = migrationCollect("", false, !m.Options.SkipChecks)
+		return err
+	}); err != nil {
 		return err
 	}
 	if !migrationStableInfo(m.Info, current) {
@@ -398,8 +537,9 @@ func (m *Migration) StageCandidateState(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	logStep("Exporting the Ludus state while the existing server stays online")
 	archive := filepath.Join(m.Directory, "state.tar.gz")
-	if err = exportMigrationState(archive, false, true); err != nil {
+	if err = migrationResyncing(ctx, func() error { return exportMigrationState(archive, false, true, !m.Options.SkipChecks) }); err != nil {
 		return err
 	}
 	after, err := migrationStaticFingerprint()
@@ -425,6 +565,7 @@ func (m *Migration) StageCandidateState(ctx context.Context) error {
 	if err = m.push(ctx, archive, "/tmp/ludus-import.tar.gz", 0600); err != nil {
 		return err
 	}
+	logStep("Importing the Ludus state into the LXC")
 	if err = m.guest(ctx, migrationGuestBinary, "--import-state", "/tmp/ludus-import.tar.gz"); err != nil {
 		return err
 	}
@@ -449,6 +590,7 @@ func (m *Migration) StageCandidateState(ctx context.Context) error {
 	return m.guest(ctx, "env", "IFACE=eth1", "/etc/network/if-up.d/ludus-routes")
 }
 func (m *Migration) Cutover(ctx context.Context) error {
+	logStep("Switching over to the LXC; new API connections wait until it is ready")
 	if err := migrationCheckSDNPending(ctx); err != nil {
 		return err
 	}
@@ -491,7 +633,7 @@ func (m *Migration) Cutover(ctx context.Context) error {
 	if err = commandRun(ctx, "systemctl", "stop", "ludus", "ludus-admin"); err != nil {
 		return err
 	}
-	current, err := migrationCollect("", false)
+	current, err := migrationCollect("", false, !m.Options.SkipChecks)
 	if err != nil {
 		return err
 	}
@@ -505,6 +647,7 @@ func (m *Migration) Cutover(ctx context.Context) error {
 	if m.Fingerprint == "" || fingerprint != m.Fingerprint {
 		return errors.New("Ludus files changed after the LXC state was staged; retry migration")
 	}
+	logStep("Copying the final database and WireGuard state into the LXC")
 	archive := filepath.Join(m.Directory, "final-state.tar.gz")
 	if err = migrationWriteFinalState(archive, m.Info.DataDirectory, current.DataDirectory, "/etc/wireguard", "/var/lib/misc/dnsmasq.leases"); err != nil {
 		return err

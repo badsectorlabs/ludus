@@ -16,11 +16,16 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 const migrationNetworkRoot = "/etc/network"
 const migrationGatewayFragment = "interfaces.d/ludus-lxc-gateway"
+
+// migrationManagementBridge is the private bridge an automatic management
+// network creates for the LXC.
+const migrationManagementBridge = "ludusmgmt"
 
 var migrationHostServices = []string{"ludus", "ludus-admin", "wg-quick@wg0", "dnsmasq"}
 var migrationRouteHooks = []string{"if-up.d/sdn-routes", "if-up.d/ludus-routes"}
@@ -464,8 +469,8 @@ func migrationManagementNetwork(bridge, address, gateway, natBridge string, loca
 	auto := bridge == "" && address == "" && gateway == ""
 	if auto {
 		for _, link := range local.Addresses {
-			if link.Name == "ludusmg" {
-				return "", "", "", false, errors.New("ludusmg already exists")
+			if link.Name == migrationManagementBridge {
+				return "", "", "", false, errors.New(migrationManagementBridge + " already exists")
 			}
 		}
 		var occupied []netip.Prefix
@@ -502,7 +507,7 @@ func migrationManagementNetwork(bridge, address, gateway, natBridge string, loca
 				}
 			}
 			if free {
-				return "ludusmg", fmt.Sprintf("172.31.%d.2/30", third), fmt.Sprintf("172.31.%d.1", third), true, nil
+				return migrationManagementBridge, fmt.Sprintf("172.31.%d.2/30", third), fmt.Sprintf("172.31.%d.1", third), true, nil
 			}
 		}
 		return "", "", "", false, errors.New("no unused management subnet; supply --bridge, --ip and --gw")
@@ -692,12 +697,12 @@ func inspectMigrationNetwork(ctx context.Context, opts *Options, info migrationM
 	if err = migrationAPI(ctx, "/cluster/resources", &resources, "--type", "vm"); err != nil {
 		return c, err
 	}
-	for _, vm := range resources {
-		var config map[string]any
-		path := fmt.Sprintf("/nodes/%s/%s/%d/config", vm.Node, vm.Type, vm.VMID)
-		if err = migrationAPI(ctx, path, &config); err != nil {
-			return c, err
-		}
+	configs, err := migrationVMConfigs(ctx, resources)
+	if err != nil {
+		return c, err
+	}
+	for i, vm := range resources {
+		config := configs[i]
 		guest := migrationGuest{Node: vm.Node, VMID: vm.VMID, Old: map[string]string{}, New: map[string]string{}}
 		for key, v := range config {
 			if !migrationNICName.MatchString(key) {
@@ -728,7 +733,11 @@ func inspectMigrationNetwork(ctx context.Context, opts *Options, info migrationM
 		}
 	}
 	sort.Slice(c.Guests, func(i, j int) bool { return c.Guests[i].VMID < c.Guests[j].VMID })
-	for _, guest := range c.Guests {
+	if opts.SkipChecks {
+		return c, nil
+	}
+	progress := newLoopProgress()
+	for i, guest := range c.Guests {
 		for _, node := range c.Nodes {
 			if node.Name == guest.Node {
 				for key, value := range guest.Old {
@@ -738,8 +747,54 @@ func inspectMigrationNetwork(ctx context.Context, opts *Options, info migrationM
 				}
 			}
 		}
+		progress.step("Checked the NIC attachments of %d of %d VMs on Ludus networks", i+1, len(c.Guests))
 	}
 	return c, nil
+}
+
+// migrationVMConfigs reads the configuration of each VM, several at once: each
+// pvesh call is a process that takes most of a second to start.
+func migrationVMConfigs(ctx context.Context, resources []migrationResource) ([]map[string]any, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	configs := make([]map[string]any, len(resources))
+	slots := make(chan struct{}, 8)
+	progress := newLoopProgress()
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var failure error
+	read := 0
+	for i, vm := range resources {
+		slots <- struct{}{}
+		if ctx.Err() != nil {
+			break
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			var config map[string]any
+			err := migrationAPI(ctx, fmt.Sprintf("/nodes/%s/%s/%d/config", vm.Node, vm.Type, vm.VMID), &config)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				if failure == nil {
+					failure = err
+					cancel()
+				}
+				return
+			}
+			configs[i] = config
+			read++
+			progress.step("Read the network configuration of %d of %d Proxmox VMs", read, len(resources))
+		}()
+	}
+	wg.Wait()
+	if failure == nil {
+		// Cancelled before every configuration was read.
+		failure = ctx.Err()
+	}
+	return configs, failure
 }
 func migrationTargetBridges(ranges []migrationRange) []string {
 	names := []string{"ludusnat"}

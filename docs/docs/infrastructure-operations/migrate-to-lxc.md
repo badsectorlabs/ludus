@@ -44,10 +44,18 @@ live ARP ownership on every participating node, including peers without an IPv4
 address on the NAT bridge. Stale neighbor-cache entries from a rolled-back
 attempt do not prevent a safe retry.
 
-If Enterprise is installed, supply the matching target-release Enterprise
-package ZIP (`ludus-enterprise_<version>.zip`) with `--enterprise-plugin`. It is
-extracted root-owned into `/opt/ludus/plugins/ludus-enterprise/`. The legacy
-host's shared library is not copied into the new runtime.
+If Enterprise is installed, the installer downloads the latest Enterprise
+package with the server's license key and extracts it root-owned into
+`/opt/ludus/plugins/ludus-enterprise/`. If the server also has the Anti-Sandbox
+plugin, its package is downloaded and installed the same way. Beta Ludus
+versions may select beta plugin packages; other versions use stable packages
+only. The legacy host's shared libraries are not copied into the new runtime.
+
+For an offline migration, supply the matching target-release Enterprise package
+ZIP (`ludus-enterprise_<version>.zip`) with `--enterprise-plugin`; online, that
+option replaces the download. If the Anti-Sandbox package cannot be downloaded,
+the migration continues with a warning; install it afterwards from
+**Resources → Plugins → Add plugin → Official**.
 
 ## Migrate on the existing Proxmox host
 
@@ -64,13 +72,23 @@ Bubble Tea/Lip Gloss/Huh UI shows the license followed by the settings form.
 For unattended automation, `--no-prompt` bypasses both dialogs; detection still
 selects migration. `--migrate-host` remains available explicitly. Use
 `--server-only` with the bootstrap to skip client installation; the bootstrap
-consumes that flag before handing off.
+consumes that flag before handing off. The settings form starts with the
+existing server's license key; `--license` or a key entered in the form
+replaces it.
 
 Use `--version` to select a release, and the normal installer options to choose
 an unused `--vmid`, container storage, or a local `--template-file`.
 `ludus-installer --build-version` prints the executable's own build version.
 State utilities and migration belong to the root `ludus-installer/` Go module;
 runtime bootstrap and updates remain in `ludus-server`.
+
+Preflight reads each VM's configuration through Proxmox, which takes about a
+second per VM on large installations. `--skip-checks` (`SKIP_CHECKS=1`) skips two
+of these checks: comparing each range VM with its Proxmox pool, and confirming
+that running VMs are attached to the bridges in their configuration. Router
+names then come from the Ludus database. The installer still reads every VM's
+network configuration, because that decides which NICs move to the SDN VNets,
+and it still confirms each NIC move.
 
 Omit `--bridge`, `--ip`, and `--gw` to create a private management bridge
 automatically. Alternatively, supply all three with an unused static address.

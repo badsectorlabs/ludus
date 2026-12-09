@@ -159,27 +159,14 @@ func TestInstallerMigrationNetworkRemainsReadOnly(t *testing.T) {
 	}
 }
 
-func TestInstallerFileLicenseIsReadOnlyAndMasked(t *testing.T) {
+func TestInstallerFileLicenseIsReadOnly(t *testing.T) {
 	m, _ := installerUIFixture(t, func(opts *Options, _ *Inventory) {
 		opts.LicenseFile, opts.License = "/secure/license", "private-license-value"
 	})
 	focusInstallerUIField(m, uiLicense)
 	m.Update(tea.KeyPressMsg{Text: "changed"})
-	if m.values[uiLicense] != "private-license-value" || strings.Contains(m.View().Content, "private-license-value") {
-		t.Fatal("file-provided license must be immutable and masked")
-	}
-	m.review = true
-	if strings.Contains(m.View().Content, "private-license-value") {
-		t.Fatal("review must not reveal the license key")
-	}
-}
-
-func TestInstallerPastedLicenseNeverFlashesPlaintext(t *testing.T) {
-	m, _ := installerUIFixture(t, nil)
-	focusInstallerUIField(m, uiLicense)
-	m.Update(tea.PasteMsg{Content: "private-license-value"})
-	if strings.Contains(m.View().Content, "private-license-value") {
-		t.Fatal("Huh's cached field view must mask a pasted license immediately")
+	if m.values[uiLicense] != "private-license-value" {
+		t.Fatal("file-provided license must be immutable")
 	}
 }
 
@@ -390,8 +377,8 @@ func TestInstallerWrappedReviewScrollsThroughEverySetting(t *testing.T) {
 		t.Fatal("long settings must wrap rather than truncate")
 	}
 	for _, line := range lines {
-		if lipgloss.Width(line) > m.reviewWidth() || strings.Contains(line, "secret-license") {
-			t.Fatal("wrapped settings must fit and mask the license")
+		if lipgloss.Width(line) > m.reviewWidth() {
+			t.Fatal("wrapped settings must fit")
 		}
 	}
 	for start := range lines {
@@ -500,7 +487,7 @@ func TestInstallerConfirmationExpiryIsIndependentAndRejectsStaleTimers(t *testin
 	}
 }
 
-func TestInstallerConfirmationRenderingPreservesReviewAndMasking(t *testing.T) {
+func TestInstallerConfirmationRenderingPreservesReview(t *testing.T) {
 	for _, background := range []color.Color{lipgloss.Color("#ffffff"), lipgloss.Color("#000000")} {
 		m, _ := installerUIFixture(t, func(opts *Options, _ *Inventory) {
 			opts.License = "private-license-value"
@@ -512,10 +499,7 @@ func TestInstallerConfirmationRenderingPreservesReviewAndMasking(t *testing.T) {
 		m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		flashing := strings.Join(m.settingLines(50, uiLicense, true), "\n")
 		if flashing == baseline {
-			t.Fatal("confirmation must visibly highlight the masked setting")
-		}
-		if strings.Contains(m.View().Content, "private-license-value") {
-			t.Fatal("flashing must not expose a masked license")
+			t.Fatal("confirmation must visibly highlight the setting")
 		}
 		if review := strings.Join(m.settingLines(50, uiLicense, false), "\n"); review != reviewBaseline {
 			t.Fatal("review settings must ignore active flashes")
@@ -523,8 +507,8 @@ func TestInstallerConfirmationRenderingPreservesReviewAndMasking(t *testing.T) {
 		fillInitialAdmin(m)
 		focusInstallerUIField(m, m.lastField())
 		m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-		if !m.review || strings.Contains(m.View().Content, "private-license-value") {
-			t.Fatal("final confirmation must enter review without exposing a license")
+		if !m.review {
+			t.Fatal("final confirmation must enter review")
 		}
 		confirmation := m.settingConfirmations[uiLicense]
 		m.Update(settingConfirmationExpiredMsg{index: uiLicense, generation: confirmation.generation})

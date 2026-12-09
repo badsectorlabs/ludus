@@ -37,7 +37,7 @@ func TestMigrationClusterRequiresOnlineNodesAndQuorum(t *testing.T) {
 func TestMigrationManagementNetworkAvoidsRoutesAndAddresses(t *testing.T) {
 	local := migrationNodeSnapshot{Routes: []migrationRoute{{Destination: "172.31.255.0/24"}}, Addresses: []migrationLink{{Name: "vmbr0", Addresses: []migrationAddress{{Local: "172.31.254.1", PrefixLen: 30}}}}}
 	bridge, ip, gateway, automatic, err := migrationManagementNetwork("", "", "", "vmbr1000", local)
-	if err != nil || bridge != "ludusmg" || ip != "172.31.253.2/30" || gateway != "172.31.253.1" || !automatic {
+	if err != nil || bridge != "ludusmgmt" || ip != "172.31.253.2/30" || gateway != "172.31.253.1" || !automatic {
 		t.Fatalf("unsafe allocation: %s %s %s %t %v", bridge, ip, gateway, automatic, err)
 	}
 	local.Routes = []migrationRoute{{Destination: "172.31.0.0/16"}}
@@ -469,7 +469,7 @@ func TestMigrationIPAMRollbackPreservesOtherSubnets(t *testing.T) {
 	}
 }
 func TestMigrationForwardingSeparatesStagingFromEndpoints(t *testing.T) {
-	c := migrationNetworkPlan{Bridge: "ludusmg", IP: "172.31.255.2/30", Uplink: "vmbr0", Port: 8080, AdminPort: 8081, WireGuardPort: 51820, ExposeAdminPort: true}
+	c := migrationNetworkPlan{Bridge: "ludusmgmt", IP: "172.31.255.2/30", Uplink: "vmbr0", Port: 8080, AdminPort: 8081, WireGuardPort: 51820, ExposeAdminPort: true}
 	for _, mode := range []string{"stage", "wireguard", "start"} {
 		rules := migrationForwardRules(c, mode, "owned")
 		tcp, udp := false, false

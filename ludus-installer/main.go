@@ -212,7 +212,7 @@ func runStateUtility(opts *Options) (bool, error) {
 	if opts.ExportLive != "" {
 		destination = opts.ExportLive
 	}
-	return true, exportMigrationState(destination, opts.MigrationInfo, opts.ExportLive != "")
+	return true, exportMigrationState(destination, opts.MigrationInfo, opts.ExportLive != "", !opts.SkipChecks)
 }
 
 func handleServiceCommand(ctx context.Context, args []string) (bool, error) {

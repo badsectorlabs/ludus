@@ -38,6 +38,19 @@ func logWarning(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, "[!] %s\n", text)
 }
 
+// loopProgress reports a long loop's position as a step at most every ten
+// seconds, so a slow phase shows it is advancing without a line per item.
+type loopProgress struct{ last time.Time }
+
+func newLoopProgress() *loopProgress { return &loopProgress{last: time.Now()} }
+
+func (p *loopProgress) step(format string, args ...any) {
+	if now := time.Now(); now.Sub(p.last) >= 10*time.Second {
+		p.last = now
+		logStep(format, args...)
+	}
+}
+
 type progressStepMsg string
 
 type progressWarningMsg string
@@ -154,7 +167,7 @@ func (m *progressModel) summaryBox(result installResult) string {
 // the controlling terminal. Input stays cooked so Ctrl-C still delivers SIGINT
 // to the installer's own handler, which cancels and rolls back as before.
 func runInstallWithProgress(ctx context.Context, opts *Options, inv *Inventory, migration *Migration, dark bool) error {
-	tty, _, _, err := openInstallerTTY()
+	tty, _, height, err := openInstallerTTY()
 	if err != nil {
 		result, err := runInstall(ctx, opts, inv, migration)
 		if err == nil {
@@ -163,6 +176,12 @@ func runInstallWithProgress(ctx context.Context, opts *Options, inv *Inventory, 
 		return err
 	}
 	defer tty.Close()
+	// Start the progress view on a clear screen. Newlines scroll the earlier
+	// output into the scrollback; erasing the display (ED 2) would discard it on
+	// terminals such as xterm.
+	if _, err := tty.WriteString(strings.Repeat("\n", height) + ansi.CursorHomePosition); err != nil {
+		return fmt.Errorf("clear the terminal: %w", err)
+	}
 	program := tea.NewProgram(newProgressModel(dark), tea.WithInput(nil), tea.WithOutput(tty), tea.WithoutSignalHandler())
 	stepSink = func(text string) { program.Send(progressStepMsg(text)) }
 	warningSink = func(text string) { program.Send(progressWarningMsg(text)) }

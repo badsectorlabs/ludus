@@ -161,7 +161,7 @@ func TestMigrationConfigPreservesSecretsAndUnknownSettings(t *testing.T) {
 		"proxmox_endpoints": []interface{}{"https://pve.example:8006"}, "proxmox_node": "node",
 		"proxmox_token_id": "ludus@pve!api", "proxmox_token_secret": "new-token",
 		"tls_cert_file": "/opt/ludus/tls/server.crt", "tls_key_file": "/opt/ludus/tls/server.key",
-		"database_encryption_key": "new-key", "license_key": "community", "port": 8080,
+		"database_encryption_key": "new-key", "port": 8080,
 		"wireguard_endpoint": "new.example", "ludus_nat_ip": "192.0.2.254",
 		"expose_admin_port":    false,
 		"host_managed_network": true,
@@ -194,6 +194,13 @@ func TestMigrationConfigPreservesSecretsAndUnknownSettings(t *testing.T) {
 	}
 	if _, ok := merged["database_encryption_key"]; ok {
 		t.Fatal("generated key replaced the legacy implicit encryption default")
+	}
+	generated["license_key"] = "replacement-license"
+	if merged, err = migrationMergeConfig(old, generated); err != nil {
+		t.Fatal(err)
+	}
+	if merged["license_key"] != "replacement-license" {
+		t.Fatal("an installer-supplied license key did not replace the original")
 	}
 }
 
