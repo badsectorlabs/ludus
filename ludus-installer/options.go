@@ -96,7 +96,7 @@ func parseOptions(args []string, getenv func(string) string, output io.Writer) (
 	number(&opts.AdminPort, "admin-port", "LUDUS_ADMIN_PORT", 8081, "container-local admin API port")
 	opts.SDNZone = "ludus"
 	flags.BoolVar(&opts.MigrationInfo, "migration-info", false, "print read-only legacy migration metadata")
-	flags.StringVar(&opts.ExportState, "export-state", "", "export stopped legacy services' durable state to a new tar.gz archive")
+	flags.StringVar(&opts.ExportState, "export-state", "", "export stopped legacy services' durable state to a new tar archive")
 	flags.StringVar(&opts.ExportLive, "export-state-live", "", "export a consistent snapshot while legacy services remain online")
 	flags.StringVar(&opts.ImportState, "import-state", "", "import a state archive into a stopped, unbootstrapped appliance")
 	flags.Usage = func() {

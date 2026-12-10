@@ -122,6 +122,7 @@ func ensureProxmoxToken(ctx context.Context, opts *Options) (*provisionAPI, erro
 	if err != nil {
 		return nil, err
 	}
+	logStep("Validating the Proxmox API token")
 	var version struct {
 		Version string `json:"version"`
 	}
@@ -129,7 +130,6 @@ func ensureProxmoxToken(ctx context.Context, opts *Options) (*provisionAPI, erro
 		api.client.CloseIdleConnections()
 		return nil, errors.New("Proxmox API token validation failed")
 	}
-	logStep("Proxmox API token validated")
 	return api, nil
 }
 

@@ -189,3 +189,32 @@ func TestPluginReleaseDownloadVerifiesTheSignedLatestRelease(t *testing.T) {
 		})
 	}
 }
+
+func TestDeactivateMachineReleasesOnlyTheLicensesActivation(t *testing.T) {
+	for _, test := range []struct {
+		name            string
+		status          int
+		released, fails bool
+	}{
+		{"activated", http.StatusNoContent, true, false},
+		{"not activated", http.StatusNotFound, false, false},
+		{"license may not manage machines", http.StatusForbidden, false, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodDelete || r.URL.Path != "/machines/0123abcd" || r.Header.Get("Authorization") != "License key" {
+					t.Errorf("%s %s authorization %q", r.Method, r.URL.Path, r.Header.Get("Authorization"))
+				}
+				w.WriteHeader(test.status)
+				if test.status == http.StatusForbidden {
+					json.NewEncoder(w).Encode(map[string]any{"errors": []any{map[string]string{"title": "Access denied", "detail": "protected"}}})
+				}
+			}))
+			defer server.Close()
+			released, err := pluginReleases{api: server.URL, licenseKey: "key"}.deactivateMachine(context.Background(), server.Client(), "0123abcd")
+			if released != test.released || (err != nil) != test.fails {
+				t.Fatalf("released %v, error %v", released, err)
+			}
+		})
+	}
+}

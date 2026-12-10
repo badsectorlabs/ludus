@@ -2,7 +2,6 @@ package main
 
 import (
 	"archive/tar"
-	"compress/gzip"
 	"errors"
 	"fmt"
 	"io"
@@ -35,20 +34,18 @@ func migrationWriteFinalState(destination, before, after, wireguard, leases stri
 			os.Remove(destination)
 		}
 	}()
-	gzipWriter := gzip.NewWriter(file)
-	writer := tar.NewWriter(gzipWriter)
+	// Only copied between local disks: compression would cost time, not save it.
+	writer := tar.NewWriter(file)
 	sources := [][2]string{{before, "opt/ludus/db"}, {wireguard, "etc/wireguard"}}
 	if info, err := os.Lstat(leases); err == nil {
 		if !info.Mode().IsRegular() {
 			writer.Close()
-			gzipWriter.Close()
 			file.Close()
 			return errors.New("dnsmasq leases must be a regular file")
 		}
 		sources = append(sources, [2]string{leases, "var/lib/misc/dnsmasq.leases"})
 	} else if !errors.Is(err, os.ErrNotExist) {
 		writer.Close()
-		gzipWriter.Close()
 		file.Close()
 		return err
 	}
@@ -98,7 +95,7 @@ func migrationWriteFinalState(destination, before, after, wireguard, leases stri
 			break
 		}
 	}
-	return errors.Join(err, writer.Close(), gzipWriter.Close(), file.Close())
+	return errors.Join(err, writer.Close(), file.Close())
 }
 func migrationFinalArchiveName(name string, directory bool) bool {
 	name = strings.TrimSuffix(name, "/")
@@ -119,12 +116,7 @@ func migrationExtractFinalState(archive, destination string) error {
 		return err
 	}
 	defer file.Close()
-	gzipReader, err := gzip.NewReader(file)
-	if err != nil {
-		return err
-	}
-	defer gzipReader.Close()
-	reader := tar.NewReader(gzipReader)
+	reader := tar.NewReader(file)
 	seen := map[string]bool{}
 	for {
 		header, err := reader.Next()
@@ -164,9 +156,6 @@ func migrationExtractFinalState(archive, destination string) error {
 		if err = errors.Join(copyErr, out.Close()); err != nil {
 			return err
 		}
-	}
-	if _, err = io.Copy(io.Discard, gzipReader); err != nil {
-		return err
 	}
 	for _, root := range []string{"opt/ludus/db", "etc/wireguard"} {
 		info, err := os.Stat(filepath.Join(destination, root))

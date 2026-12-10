@@ -3,17 +3,18 @@ package main
 import (
 	"archive/tar"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -175,7 +176,7 @@ func TestMigrationFinalArchiveUsesCustomDatabase(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(wireguard, "wg0.conf"), []byte("private-key-preserved"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	archive := filepath.Join(root, "final.tar.gz")
+	archive := filepath.Join(root, "final.tar")
 	if err = migrationWriteFinalState(archive, database, database, wireguard, filepath.Join(root, "absent-leases")); err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +193,7 @@ func TestMigrationFinalArchiveUsesCustomDatabase(t *testing.T) {
 			t.Fatalf("durable state lost: %s %q %v", path, got, err)
 		}
 	}
-	changed := filepath.Join(root, "changed.tar.gz")
+	changed := filepath.Join(root, "changed.tar")
 	if err = migrationWriteFinalState(changed, database, filepath.Join(root, "other"), wireguard, ""); err == nil {
 		t.Fatal("changed source database accepted")
 	}
@@ -204,17 +205,16 @@ func TestMigrationFinalArchiveRejectsEscapesAndLinks(t *testing.T) {
 	for _, header := range []*tar.Header{{Name: "../../escape", Typeflag: tar.TypeReg}, {Name: "/etc/shadow", Typeflag: tar.TypeReg}, {Name: "opt/ludus/db/link", Typeflag: tar.TypeSymlink, Linkname: "/etc"}, {Name: "opt/ludus/db/link", Typeflag: tar.TypeLink, Linkname: "etc/wireguard/wg0.conf"}} {
 		t.Run(header.Name+fmt.Sprint(header.Typeflag), func(t *testing.T) {
 			root := t.TempDir()
-			archive := filepath.Join(root, "input.tar.gz")
+			archive := filepath.Join(root, "input.tar")
 			file, err := os.Create(archive)
 			if err != nil {
 				t.Fatal(err)
 			}
-			compressed := gzip.NewWriter(file)
-			writer := tar.NewWriter(compressed)
+			writer := tar.NewWriter(file)
 			if err = writer.WriteHeader(header); err != nil {
 				t.Fatal(err)
 			}
-			if err = errors.Join(writer.Close(), compressed.Close(), file.Close()); err != nil {
+			if err = errors.Join(writer.Close(), file.Close()); err != nil {
 				t.Fatal(err)
 			}
 			if err = migrationExtractFinalState(archive, filepath.Join(root, "out")); err == nil {
@@ -316,9 +316,19 @@ func TestMigrationFingerprintFollowsExportedSymlinks(t *testing.T) {
 }
 
 func TestMigrationFingerprintRejectsUnsafeExportLinks(t *testing.T) {
-	for _, kind := range []string{"escape", "ancestor cycle", "link cycle", "dangling", "dangling root"} {
+	for kind, reason := range map[string]string{
+		"escape":         "it points outside",
+		"ancestor cycle": "it leads back into a directory that contains it",
+		"link cycle":     "it loops back to itself",
+		"dangling":       "its target does not exist",
+		"dangling root":  "its target does not exist",
+	} {
 		t.Run(kind, func(t *testing.T) {
-			base := t.TempDir()
+			// Errors name the resolved path; TempDir may sit under a symlink.
+			base, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
 			root := filepath.Join(base, "resources")
 			if err := os.Mkdir(root, 0700); err != nil {
 				t.Fatal(err)
@@ -341,13 +351,104 @@ func TestMigrationFingerprintRejectsUnsafeExportLinks(t *testing.T) {
 			if err := os.Symlink(target, link); err != nil {
 				t.Fatal(err)
 			}
-			if err := migrationCopyTree(root, filepath.Join(base, "staged")); err == nil {
-				t.Fatal("export accepted unsafe link")
-			}
-			if _, err := migrationFingerprintPaths([]string{root}); err == nil {
-				t.Fatal("fingerprint accepted a link rejected by export")
+			// Each check names the link, why it cannot be copied, and the fix.
+			want := link + " -> " + target + " (" + reason
+			copyErr := migrationCopyTree(root, filepath.Join(base, "staged"))
+			_, fingerprintErr := migrationFingerprintPaths([]string{root})
+			for check, err := range map[string]error{"export": copyErr, "fingerprint": fingerprintErr, "preflight": migrationCheckLinks([]string{root})} {
+				if err == nil {
+					t.Fatalf("%s accepted unsafe link", check)
+				}
+				if !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "Remove or correct each link") {
+					t.Fatalf("%s error does not explain the link:\n%v", check, err)
+				}
 			}
 		})
+	}
+}
+
+func TestMigrationCheckLinksReportsEveryBrokenLink(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := []string{filepath.Join(base, "users"), filepath.Join(base, "ranges")}
+	// A role copied with tool links that resolve through themselves or nowhere.
+	roles := filepath.Join(roots[0], "role/.ansible/roles")
+	if err := os.MkdirAll(roles, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(roots[1], 0700); err != nil {
+		t.Fatal(err)
+	}
+	loop := filepath.Join(roles, "role")
+	missing := filepath.Join(roots[1], "missing")
+	if err := os.Symlink("role/.ansible/roles/role", loop); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("absent", missing); err != nil {
+		t.Fatal(err)
+	}
+	err = migrationCheckLinks(roots)
+	if err == nil {
+		t.Fatal("preflight accepted broken links")
+	}
+	for _, want := range []string{"cannot copy 2 symbolic links", loop + " -> role/.ansible/roles/role (it loops back to itself)", missing + " -> absent (its target does not exist)"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("missing %q in:\n%v", want, err)
+		}
+	}
+}
+
+func TestMigrationExportLeavesOutISOImages(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "resources")
+	for name, data := range map[string]string{"keep.txt": "state", "iso/win.iso": "media", "iso/SQL.ISO": "media", "dvd.iso/inner.txt": "kept"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A link to an image is media too; a broken ISO link is left out, not reported.
+	if err := os.Symlink("iso/win.iso", filepath.Join(root, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("absent.iso", filepath.Join(root, "gone.iso")); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrationCheckLinks([]string{root}); err != nil {
+		t.Fatalf("preflight reported a left-out ISO link: %v", err)
+	}
+	staged := filepath.Join(base, "staged")
+	if err := migrationCopyTree(root, staged); err != nil {
+		t.Fatal(err)
+	}
+	var copied []string
+	if err := filepath.WalkDir(staged, func(name string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() {
+			copied = append(copied, strings.TrimPrefix(name, staged+"/"))
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"dvd.iso/inner.txt", "keep.txt"}; !slices.Equal(copied, want) {
+		t.Fatalf("exported %v, want %v", copied, want)
+	}
+	before, err := migrationFingerprintPaths([]string{root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "iso/win.iso"), []byte("replaced media"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := migrationFingerprintPaths([]string{root}); err != nil || after != before {
+		t.Fatalf("an ISO change aborts the migration: %v", err)
 	}
 }
 

@@ -159,7 +159,12 @@ func runInstallStatus(ctx context.Context, credentials bool) error {
 	fmt.Println("Ludus installation is healthy (services and APIs inside the LXC).")
 	marker, err := os.ReadFile(statusInstallDir + "/initial-admin-userid")
 	if errors.Is(err, os.ErrNotExist) {
-		fmt.Println("No initial-admin marker exists. Migrated installations retain their existing users. This command does not create users. Use an existing administrator and ludus user add against the public API; for a new installation configure /opt/ludus/install/initial-admin.yml inside the LXC and restart ludus-admin.")
+		fmt.Print(`
+No initial-admin marker exists.
+Migrated installations retain their existing users.
+This command does not create users.
+Use an existing administrator and ludus user add against the public API; for a new installation configure /opt/ludus/install/initial-admin.yml inside the LXC and restart ludus-admin.
+`)
 		return nil
 	}
 	if err != nil {

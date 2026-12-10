@@ -159,7 +159,8 @@ var (
 	antisandboxPlugin = licensedPlugin{antisandboxPluginID, "a335f37d-e603-405c-8c99-0bb3185a87e8"}
 )
 
-// pluginReleases downloads the newest release of licensed plugins in channel.
+// pluginReleases talks to Keygen as the license: it downloads the newest
+// release of licensed plugins in channel and releases machine activations.
 type pluginReleases struct {
 	api, licenseKey, channel string
 	publicKey                ed25519.PublicKey
@@ -195,11 +196,11 @@ type keygenArtifact struct {
 	} `json:"relationships"`
 }
 
-// get requests an API path as the license and decodes the JSON:API document
-// of a 200 or 303 response; a 404 decodes nothing. client must not follow
-// redirects: an artifact answers 303 with its storage location.
-func (r pluginReleases) get(ctx context.Context, client *http.Client, path string, document any) (int, http.Header, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.api+"/"+path, nil)
+// request sends method to an API path as the license and decodes the JSON:API
+// document of a 200 or 303 response; 204 and 404 decode nothing. client must
+// not follow redirects: an artifact answers 303 with its storage location.
+func (r pluginReleases) request(ctx context.Context, client *http.Client, method, path string, document any) (int, http.Header, error) {
+	req, err := http.NewRequestWithContext(ctx, method, r.api+"/"+path, nil)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -214,7 +215,7 @@ func (r pluginReleases) get(ctx context.Context, client *http.Client, path strin
 	defer response.Body.Close()
 	body := io.LimitReader(response.Body, 1<<20)
 	switch response.StatusCode {
-	case http.StatusNotFound:
+	case http.StatusNoContent, http.StatusNotFound:
 		return response.StatusCode, response.Header, nil
 	case http.StatusOK, http.StatusSeeOther:
 		if err := json.NewDecoder(body).Decode(document); err != nil {
@@ -231,6 +232,13 @@ func (r pluginReleases) get(ctx context.Context, client *http.Client, path strin
 	return 0, nil, fmt.Errorf("license server returned HTTP %d", response.StatusCode)
 }
 
+// deactivateMachine releases the license's activation of the machine with
+// fingerprint. It reports false when the license has no such machine.
+func (r pluginReleases) deactivateMachine(ctx context.Context, client *http.Client, fingerprint string) (bool, error) {
+	status, _, err := r.request(ctx, client, http.MethodDelete, "machines/"+url.PathEscape(fingerprint), nil)
+	return status == http.StatusNoContent, err
+}
+
 // keygenList requests every page of a collection the license can access.
 func keygenList[T any](ctx context.Context, r pluginReleases, client *http.Client, path string, query url.Values) ([]T, error) {
 	var items []T
@@ -243,7 +251,7 @@ func keygenList[T any](ctx context.Context, r pluginReleases, client *http.Clien
 				Next *string `json:"next"`
 			} `json:"links"`
 		}
-		if _, _, err := r.get(ctx, client, path+"?"+query.Encode(), &page); err != nil {
+		if _, _, err := r.request(ctx, client, http.MethodGet, path+"?"+query.Encode(), &page); err != nil {
 			return nil, err
 		}
 		items = append(items, page.Data...)
@@ -306,7 +314,7 @@ func (r pluginReleases) download(ctx context.Context, plugin licensedPlugin, des
 			} `json:"attributes"`
 		} `json:"data"`
 	}
-	status, header, err := r.get(ctx, api, "releases/"+url.PathEscape(release.ID)+"/artifacts/"+url.PathEscape(name), &artifact)
+	status, header, err := r.request(ctx, api, http.MethodGet, "releases/"+url.PathEscape(release.ID)+"/artifacts/"+url.PathEscape(name), &artifact)
 	if err != nil {
 		return err
 	}

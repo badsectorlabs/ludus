@@ -374,7 +374,9 @@ func prepareArtifacts(ctx context.Context, opts *Options) (_ *installArtifacts, 
 	if err != nil {
 		return nil, err
 	}
-	directory, err := os.MkdirTemp("", "ludus-install-")
+	// The artifacts may include a multi-gigabyte --import-db archive; Proxmox's
+	// /tmp is a RAM-backed tmpfs.
+	directory, err := os.MkdirTemp("/var/tmp", "ludus-install-")
 	if err != nil {
 		return nil, err
 	}
@@ -413,7 +415,7 @@ func prepareArtifacts(ctx context.Context, opts *Options) (_ *installArtifacts, 
 		{opts.EnterprisePlugin, "ludus-enterprise.zip", &artifacts.enterprise},
 		{opts.LicenseFile, "license.lic", &artifacts.license},
 		{opts.BgInfoFile, "bginfo.exe", &artifacts.bginfo},
-		{opts.ImportDB, "ludus-import.tar.gz", &artifacts.state},
+		{opts.ImportDB, "ludus-import.tar", &artifacts.state},
 	} {
 		*entry.target, err = stageLocalArtifact(directory, entry.source, entry.name, manifest)
 		if err != nil {

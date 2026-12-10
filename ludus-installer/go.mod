@@ -7,6 +7,7 @@ require (
 	charm.land/glamour/v2 v2.0.1
 	charm.land/huh/v2 v2.0.3
 	charm.land/lipgloss/v2 v2.0.6
+	github.com/denisbrodbeck/machineid v1.0.1
 	github.com/pocketbase/pocketbase v0.36.4
 	golang.org/x/crypto v0.49.0
 	golang.org/x/mod v0.35.0
