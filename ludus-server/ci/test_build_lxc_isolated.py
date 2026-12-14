@@ -26,10 +26,12 @@ class IsolatedBuildTests(unittest.TestCase):
             (self.lxc / directory).mkdir()
         for name in ['Makefile', 'dab.conf', 'python-requirements.txt', '../../binaries/ludus-server', '../../binaries/ludus-installer']:
             (self.lxc / name).write_text('fixture\n')
+        shutil.copyfile(Path(__file__).parents[1] / 'lxc/dependency-pins.sh', self.lxc / 'dependency-pins.sh')
         (self.lxc / 'build.sh').write_text('''#!/bin/bash
 set -eu
 cd "$(dirname "$0")"
 pwd > "$AUDIT"
+source ./dependency-pins.sh
 mkdir -p rootfs/private deps "$DAB_CACHE_DIR"
 chmod 000 rootfs/private
 if [ "$MODE" != success ]; then exit 23; fi
