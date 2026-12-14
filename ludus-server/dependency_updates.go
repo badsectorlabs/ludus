@@ -160,6 +160,9 @@ func updateControllerPython(installPath string) error {
 		return fmt.Errorf("managed controller Python is unavailable or unsupported: %w", err)
 	}
 	args := []string{"-m", "pip", "install", "--disable-pip-version-check"}
+	if offlineDeps != "" {
+		args = append(args, "--no-index", "--no-cache-dir", "--find-links", filepath.Join(offlineDeps, "python-wheels"))
+	}
 	requirements, err := os.CreateTemp("", "ludus-python-requirements-")
 	if err != nil {
 		return err
@@ -306,17 +309,7 @@ func installAnsiblePayload(installPath, resources string) error {
 		}
 	}
 	for _, replacement := range replacements {
-		relative, err := filepath.Rel(installPath, replacement.global)
-		if err != nil {
-			return err
-		}
-		if err := removeShippedAnsiblePath(installPath, relative); err != nil {
-			return err
-		}
-		if err := os.MkdirAll(filepath.Dir(replacement.global), 0755); err != nil {
-			return err
-		}
-		if err := runDependencyCommand("cp", "-a", replacement.source, replacement.global); err != nil {
+		if err := replaceGlobalDependency(installPath, replacement.source, replacement.global); err != nil {
 			return err
 		}
 		for _, user := range users {
@@ -328,6 +321,27 @@ func installAnsiblePayload(installPath, resources string) error {
 		}
 	}
 	return nil
+}
+
+func replaceGlobalDependency(installPath, source, destination string) error {
+	if offlineDeps != "" {
+		// The offline appliance bind-mounts resources from NFS. Container
+		// root cannot traverse those directories; only their owner can.
+		return runDependencyCommand("runuser", "-u", "ludus", "--", "sh", "-ec",
+			`mkdir -p -- "${2%/*}"; rm -rf -- "$2"; cp -a --no-preserve=ownership -- "$1" "$2"`,
+			"install-dependency", source, destination)
+	}
+	relative, err := filepath.Rel(installPath, destination)
+	if err != nil {
+		return err
+	}
+	if err := removeShippedAnsiblePath(installPath, relative); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(destination), 0755); err != nil {
+		return err
+	}
+	return runDependencyCommand("cp", "-a", source, destination)
 }
 
 func updateAnsibleRoles() error {

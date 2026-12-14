@@ -36,58 +36,33 @@ func GetIPForVMFromConfig(targetRange *models.Range, vmName string) string {
 	return "null"
 }
 
+var routerRangeID = regexp.MustCompile(`{{\s*range_id\s*}}`)
+
+// A migrated installation can still use the original router template and
+// naming scheme. Resolve the same default as the Ansible router play.
 func defaultRouterVMName(rangeID string) string {
+	data, err := os.ReadFile(ludusInstallPath + "/ansible/server-config.yml")
+	var defaults struct {
+		Name string `json:"default_router_vm_name"`
+	}
+	if err == nil && yaml.Unmarshal(data, &defaults) == nil && defaults.Name != "" {
+		return routerRangeID.ReplaceAllString(defaults.Name, rangeID)
+	}
 	return fmt.Sprintf("%s-router-debian13-x64", rangeID)
 }
 
 // GetRouterVMName returns the router VM name for the given range
 // TODO parse the vm descriptions to get the router and not depend on the config file or name
 func GetRouterVMName(targetRange *models.Range) (string, error) {
-	defaultVMName := defaultRouterVMName(targetRange.RangeId())
-
-	configBytes, err := os.ReadFile(ludusInstallPath + "/ranges/" + targetRange.RangeId() + "/range-config.yml")
-	if err != nil {
-		// If no config file exists, return default router name
-		return defaultVMName, nil
+	id := targetRange.RangeId()
+	configBytes, err := os.ReadFile(ludusInstallPath + "/ranges/" + id + "/range-config.yml")
+	var config struct {
+		Router struct {
+			Name string `json:"vm_name"`
+		} `json:"router"`
 	}
-
-	// Parse the YAML to get router configuration
-	var config map[string]interface{}
-	err = yaml.Unmarshal(configBytes, &config)
-	if err != nil {
-		// If parsing fails, return default router name
-		return defaultVMName, nil
+	if err == nil && yaml.Unmarshal(configBytes, &config) == nil && config.Router.Name != "" {
+		return routerRangeID.ReplaceAllString(config.Router.Name, id), nil
 	}
-
-	// Check if router section exists
-	routerSection, exists := config["router"]
-	if !exists {
-		// If no router section, return default router name
-		return defaultVMName, nil
-	}
-
-	router, ok := routerSection.(map[string]interface{})
-	if !ok {
-		// If router section is not a map, return default router name
-		return defaultVMName, nil
-	}
-
-	// Get router VM name
-	vmName, exists := router["vm_name"]
-	if !exists {
-		// If no vm_name specified, return default router name
-		return defaultVMName, nil
-	}
-
-	vmNameStr, ok := vmName.(string)
-	if !ok {
-		// If vm_name is not a string, return default router name
-		return defaultVMName, nil
-	}
-
-	// Replace range_id template with actual range ID
-	rangeIDTemplateRegex := regexp.MustCompile(`{{\s*range_id\s*}}`)
-	routerVMName := rangeIDTemplateRegex.ReplaceAllString(vmNameStr, targetRange.RangeId())
-
-	return routerVMName, nil
+	return defaultRouterVMName(id), nil
 }

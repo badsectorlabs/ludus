@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/denisbrodbeck/machineid"
 	"github.com/keygen-sh/keygen-go/v3"
@@ -110,7 +111,9 @@ func (s *Server) checkLicense() {
 	var license *keygen.License
 	var entitlements keygen.Entitlements
 	// If a license file exists, use it instead of the network license
-	if FileExists(ludusInstallPath + "/license.lic") {
+	fileLicense := FileExists(ludusInstallPath + "/license.lic")
+	if fileLicense {
+		s.applyLicense(protocol.License{Message: "Unable to read license file"})
 		log.Println("LICENSE: using license file instead of network license")
 		keygen.PublicKey = LicensePublicKey
 		licenseFile, err := os.ReadFile(ludusInstallPath + "/license.lic")
@@ -126,10 +129,12 @@ func (s *Server) checkLicense() {
 			log.Println("LICENSE: license file is not genuine!")
 			s.LicenseValid = false
 			s.LicenseMessage = "license file is not genuine!"
+			return
 		case err != nil:
 			log.Println("LICENSE: unable to verify license file:", err)
 			s.LicenseValid = false
 			s.LicenseMessage = err.Error()
+			return
 		}
 		// Use the license key to decrypt the license file
 		dataset, err := lic.Decrypt(s.LicenseKey)
@@ -152,6 +157,10 @@ func (s *Server) checkLicense() {
 		}
 
 		license = &dataset.License
+		if license.Expiry != nil && !license.Expiry.After(time.Now()) {
+			s.LicenseMessage = "License is expired"
+			return
+		}
 		entitlements = dataset.Entitlements
 		if len(entitlements) == 0 {
 			log.Println("LICENSE: no entitlements found in license file")
@@ -230,8 +239,8 @@ func (s *Server) checkLicense() {
 	}
 	log.Printf("LICENSE: found entitlements: %s", strings.Join(s.Entitlements, ", "))
 
-	// Only the admin service runs the license flow; it installs root-owned packages.
-	if pluginServiceRunAs() == protocol.RunAsRoot {
+	// File-licensed sites install Enterprise from their release media.
+	if !fileLicense && pluginServiceRunAs() == protocol.RunAsRoot {
 		if err := s.installMissingEnterprise(ctx); err != nil {
 			log.Printf("LICENSE: could not install %s: %v", enterprisePluginID, err)
 		}

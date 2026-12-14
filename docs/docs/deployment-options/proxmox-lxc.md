@@ -303,8 +303,13 @@ For a host-to-LXC migration, add `--migrate-host` and follow the
 [migration prerequisites](../infrastructure-operations/migrate-to-lxc.md).
 Install `conntrack` (migration) or `iptables-persistent` (fresh install) on the
 host before disconnecting it, unless WireGuard forwarding is disabled: the
-offline entry point never installs missing host dependencies. It does not
-support updates of an existing LXC.
+offline entry point never installs missing host dependencies.
+
+For an existing offline Enterprise LXC, use the separate **offline update kit**
+instead of `install-offline.sh`. Follow the `README.md` supplied in the verified
+archive. Back up shared resources as well as the container. On the node hosting
+the live LXC, run `bash update.sh VMID --check` and then
+`bash update.sh VMID --apply`, replacing `VMID` with its numeric ID.
 
 The shared installer retains `--template-file` for CI and development, but that
 option alone does not enable the supported air-gap workflow.

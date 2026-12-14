@@ -38,8 +38,19 @@ Move the updated binary to a different location and run it with --update to comp
 	}
 
 	loadConfig()
-	if config.AirgappedInstall && !noAnsibleUpdate {
-		log.Fatal("Dependency updates require internet access; existing air-gapped LXC updates are not supported.")
+	if offlineDeps != "" {
+		if !config.AirgappedInstall || noAnsibleUpdate || !filepath.IsAbs(offlineDeps) {
+			log.Fatal("--offline-deps requires an absolute directory on an air-gapped installation and cannot be combined with --no-dep-update")
+		}
+		requirements, err := embeddedAnsbileDir.ReadFile("ansible/requirements.yml")
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := validateAnsiblePayload(requirements, offlineDeps); err != nil {
+			log.Fatalf("Invalid offline dependency payload: %v", err)
+		}
+	} else if config.AirgappedInstall && !noAnsibleUpdate {
+		log.Fatal("Use the offline update kit for an air-gapped LXC.")
 	}
 
 	// Stop ludus and ludus-admin
@@ -73,6 +84,17 @@ Move the updated binary to a different location and run it with --update to comp
 		err := migratePermissions() // Required for direct PVE downloads via packer
 		if err != nil {
 			log.Fatal(err)
+		}
+		if offlineDeps != "" {
+			if err := updateControllerPython(ludusInstallPath); err != nil {
+				log.Fatal(err)
+			}
+			if err := installAnsiblePayload(ludusInstallPath, offlineDeps); err != nil {
+				log.Fatal(err)
+			}
+			// The kit installs offline templates, merged site defaults and
+			// the Enterprise package before either service may start.
+			return
 		}
 		err = checkAndUpdateDependencies()
 		if err != nil {
@@ -195,7 +217,7 @@ func replaceAnsibleFiles(installPath, timestamp string) error {
 	}
 	backupDir("ansible", timestamp, installPath)
 	extractDirectory(embeddedAnsbileDir, "ansible", installPath)
-	if changed {
+	if changed && offlineDeps == "" {
 		backupFilename := filepath.Join(installPath, "previous-versions", timestamp, "ansible", "server-config.yml")
 		log.Printf("WARNING: %s differs from the pre-update version and has been replaced with the defaults bundled in this release.", filename)
 		log.Printf("Previous configuration: %s. To keep your customizations, review this backup and copy it back to %s.", backupFilename, filename)

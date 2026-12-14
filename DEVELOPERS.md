@@ -362,9 +362,14 @@ Enterprise installer tests fail when they drift.
 Public `install.sh` and `install-beta.sh` reject `--airgapped`, `--offline`,
 `--iso-directory`, `--license-file`, and `--bginfo-file`. `--template-file`
 remains available for CI/development and does not enable the air-gap
-workflow. Offline installation supports fresh installs and host migrations,
-not updates of an existing LXC. Use `--version` or a correctly named local
-archive; missing versions never fall back to public discovery.
+workflow. Offline installation supports fresh installs and host migrations.
+Use `--version` or a correctly named local archive; missing versions never
+fall back to public discovery.
+
+Existing offline appliances use the separate Enterprise update kit. Its
+builders, update scripts and runbook live in the private `ludus-enterprise-plugin`
+repository under `installer/offline-update/`. The kit uses the appliance's
+dependency pins and the same release's native installer and server.
 
 An approved offline distribution must contain `install-offline.sh` and its
 `packer/` directory, the matching `ludus-installer`, the LXC archive, every

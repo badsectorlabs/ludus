@@ -3,12 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 : "${LUDUS_VERSION:?LUDUS_VERSION must be set}"
-: "${PACKER_VERSION:=1.11.2}"
-: "${PACKER_PROXMOX_VERSION:=1.2.4}"
-: "${PACKER_ANSIBLE_VERSION:=1.1.1}"
-: "${BLOCKY_VERSION:=0.30.0}"
-: "${BLOCKY_LINUX_X86_64_SHA256:=1641ec6821abd39ff61cf47f343f518c33a1973c64ad6c0deb030b0f02d9ef30}"
-: "${LUDUS_SOURCE_BSL_URL:=https://github.com/badsectorlabs/ludus-source-bsl.git}"
+# shellcheck source=dependency-pins.sh
+source ./dependency-pins.sh
 : "${LUDUS_SOURCE_BSL_REF:=main}"
 : "${LUDUS_SOURCE_BSL_ARCHIVE:=}"
 : "${DAB_CACHE_DIR:=}"
