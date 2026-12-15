@@ -67,6 +67,9 @@ func runInstaller(ctx context.Context, args []string) error {
 		fmt.Println(Version)
 		return nil
 	}
+	if len(args) == 1 && args[0] == "--internal-prepare-offline-update" {
+		return prepareOfflineUpdate()
+	}
 	if len(args) > 0 && args[0] == "--internal-pct-create" {
 		return provisionCreateRuntime(args[1:])
 	}

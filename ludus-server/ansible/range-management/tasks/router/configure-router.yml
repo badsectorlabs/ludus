@@ -29,8 +29,10 @@
       - conntrack
       - tar
     state: present
-    update_cache: true
-    cache_valid_time: 3600
+    # Offline templates carry the package indexes for the frozen site mirror.
+    # A positive cache_valid_time also triggers an update, even with update_cache off.
+    update_cache: "{{ not (airgapped_install | default(false) | bool) }}"
+    cache_valid_time: "{{ (airgapped_install | default(false) | bool) | ternary(omit, 3600) }}"
 
 - name: Install Blocky
   ansible.builtin.include_tasks: tasks/router/ensure-blocky.yml

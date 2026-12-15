@@ -44,8 +44,9 @@ and the signed local media. Run `install-offline.sh` directly; there is no
 `--airgapped` switch. The wrapper verifies and runs `ludus-installer --offline`
 without downloading anything, discovering a public release, or installing a
 client. It requires a local LXC archive, all pinned ISOs,
-`bginfo.exe`, and an explicit shared ISO storage pool. Existing-LXC updates are
-not supported.
+`bginfo.exe`, and an explicit shared ISO storage pool. For an **existing**
+air-gapped Enterprise LXC, use the separate offline update kit distributed
+with Ludus Enterprise. Follow the `README.md` in the verified archive.
 
 See [the offline procedure](docs/docs/deployment-options/proxmox-lxc.md#install-on-an-offline-proxmox-cluster)
 for signed-media, license, CA, and internal-mirror requirements.
@@ -124,9 +125,9 @@ numeric `json_query` functions can reject Ansible-tagged integers and floats.
 `geerlingguy.packer` 1.0.2 and `ansible-thoteam.nexus3-oss` v2.5.2 remain pinned
 because they are still their latest releases.
 
-Fresh offline appliances contain the controller wheels, collections, and roles.
-This does **not** add offline update support: existing-LXC offline updates remain
-unsupported.
+The offline update kit carries these dependencies separately. Run its preflight
+and apply commands once on the Proxmox node hosting the controller. Include
+NFS-backed resources in the rollback set; a container backup omits bind mounts.
 
 The controller upgrade does not repair old VM images or existing guests.
 Debian 10, Ubuntu 20.04, and Rocky 8 need a supported guest interpreter **and**

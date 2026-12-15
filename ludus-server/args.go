@@ -12,6 +12,7 @@ var (
 	versionFlag     bool
 	helpFlag        bool
 	noAnsibleUpdate bool
+	offlineDeps     string
 	debugFlag       bool
 )
 
@@ -22,6 +23,7 @@ func init() {
 	flag.BoolVar(&helpFlag, "h", false, "display help information")
 	flag.BoolVar(&helpFlag, "help", false, "display help information")
 	flag.BoolVar(&noAnsibleUpdate, "no-dep-update", false, "skip the dependency update check")
+	flag.StringVar(&offlineDeps, "offline-deps", "", "use the offline update kit's dependency directory with --update; leave services stopped for kit activation")
 	flag.BoolVar(&debugFlag, "debug", false, "enable debug mode (can also be set with the LUDUS_DEBUG environment variable)")
 	flag.Usage = printHelp
 }
