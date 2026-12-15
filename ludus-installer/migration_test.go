@@ -2,7 +2,6 @@ package main
 
 import (
 	"archive/tar"
-	"compress/gzip"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -123,20 +122,16 @@ func TestMigrationRejectsUnsafeArchiveEntries(t *testing.T) {
 		{Name: "home/ludus/.gitconfig/extra", Typeflag: tar.TypeReg, Mode: 0600},
 	} {
 		t.Run(header.Name, func(t *testing.T) {
-			archive := filepath.Join(t.TempDir(), "state.tar.gz")
+			archive := filepath.Join(t.TempDir(), "state.tar")
 			out, err := os.Create(archive)
 			if err != nil {
 				t.Fatal(err)
 			}
-			gz := gzip.NewWriter(out)
-			tw := tar.NewWriter(gz)
+			tw := tar.NewWriter(out)
 			if err := tw.WriteHeader(&header); err != nil {
 				t.Fatal(err)
 			}
 			if err := tw.Close(); err != nil {
-				t.Fatal(err)
-			}
-			if err := gz.Close(); err != nil {
 				t.Fatal(err)
 			}
 			if err := out.Close(); err != nil {
@@ -453,13 +448,12 @@ func TestMigrationPrivateSourceCredentialsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	archive := filepath.Join(t.TempDir(), "state.tar.gz")
+	archive := filepath.Join(t.TempDir(), "state.tar")
 	out, err := os.Create(archive)
 	if err != nil {
 		t.Fatal(err)
 	}
-	gz := gzip.NewWriter(out)
-	tw := tar.NewWriter(gz)
+	tw := tar.NewWriter(out)
 	for _, file := range inventory {
 		header := tar.Header{Name: file.Path, Mode: int64(file.Mode), Size: file.Size, Typeflag: tar.TypeReg}
 		if file.Directory {
@@ -481,7 +475,7 @@ func TestMigrationPrivateSourceCredentialsRoundTrip(t *testing.T) {
 			}
 		}
 	}
-	for _, closer := range []io.Closer{tw, gz, out} {
+	for _, closer := range []io.Closer{tw, out} {
 		if err := closer.Close(); err != nil {
 			t.Fatal(err)
 		}

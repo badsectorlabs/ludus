@@ -279,14 +279,14 @@ func TestUpdateMetadataPreservesStateAndRefusesRetargeting(t *testing.T) {
 }
 
 func TestGuestTemporaryPathsCannotEscapeOrInjectArguments(t *testing.T) {
-	if !safeGuestTemporary("/tmp/ludus-update.abCD1234", "ludus-update.") {
+	if !safeGuestTemporary("/tmp/ludus-update.abCD1234", "/tmp", "ludus-update.") {
 		t.Fatal("rejected a generated guest update path")
 	}
-	if !safeGuestTemporary("/tmp/ludus-import.abCD1234.tar.gz", "ludus-import.") {
+	if !safeGuestTemporary("/var/tmp/ludus-import.abCD1234.tar", "/var/tmp", "ludus-import.") {
 		t.Fatal("rejected a generated state archive path")
 	}
 	for _, filename := range []string{"/tmp/ludus-update.", "/tmp/ludus-update.x/../../etc/shadow", "/tmp/ludus-update.x\n/etc/shadow", "/etc/ludus-update.123", "--help", "/tmp/ludus-update.a b", filepath.Join("/tmp", "another-file")} {
-		if safeGuestTemporary(filename, "ludus-update.") {
+		if safeGuestTemporary(filename, "/tmp", "ludus-update.") {
 			t.Fatalf("accepted unsafe guest path %q", filename)
 		}
 	}

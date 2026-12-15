@@ -17,11 +17,22 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/denisbrodbeck/machineid"
 )
 
 const migrationInstalledBinary = "/usr/local/libexec/ludus-installer"
 const migrationForwardUnit = "/etc/systemd/system/ludus-lxc-forwarding.service"
 const migrationGuestBinary = "/opt/ludus/install/ludus-installer"
+
+// migrationGuestScratch holds state archives and staging inside the LXC. Its
+// /tmp is a tmpfs counted against the container's memory limit.
+const migrationGuestScratch = "/var/tmp"
+
+const (
+	migrationGuestState      = migrationGuestScratch + "/ludus-import.tar"
+	migrationGuestFinalState = migrationGuestScratch + "/ludus-final-state.tar"
+)
 
 // Legacy Enterprise installed Anti-Sandbox as a Go plugin of the admin service.
 const migrationLegacyAntisandbox = "/opt/ludus/plugins/enterprise/admin/ludus-antisandbox.so"
@@ -82,6 +93,10 @@ func planMigration(ctx context.Context, opts *Options) (*Migration, error) {
 		info, err = migrationCollect("", false, !opts.SkipChecks)
 		return err
 	}); err != nil {
+		return nil, err
+	}
+	// Staging copies these files only after creating the LXC.
+	if err := migrationCheckLinks(migrationStaticRoots()); err != nil {
 		return nil, err
 	}
 	legacyKey, err := migrationLegacyLicenseKey()
@@ -147,6 +162,46 @@ func migrationLegacyLicenseKey() (string, error) {
 		return "community", nil
 	}
 	return key, nil
+}
+
+// migrationReleaseActivation frees this host's license activation. The legacy
+// server activated the host as a machine of its license; the LXC is a new
+// machine, which a one-machine license refuses while the host holds the slot.
+// It runs after commit, once the host services are disabled for good, and
+// restarts the LXC services so they activate now. Failures only warn: the
+// migration is complete, and the warning says how to finish by hand.
+func migrationReleaseActivation(ctx context.Context, opts *Options) {
+	key, err := migrationLegacyLicenseKey()
+	// A license file validates offline: no machine was activated for it.
+	if err != nil || key == "community" || fileExists("/opt/ludus/license.lic") {
+		return
+	}
+	restart := fmt.Sprintf("pct exec %d -- systemctl restart ludus-admin ludus", opts.VMID)
+	fingerprint, err := machineid.ProtectedID(keygenProductLudus)
+	if err != nil {
+		logWarning("Could not read this host's machine ID to release its license activation (%v). If the LXC reports \"Machine limit has been exceeded\", deactivate this host's machine for the license, then run: %s", err, restart)
+		return
+	}
+	if opts.Offline {
+		logWarning("This host's license activation was not released offline. If the LXC reports \"Machine limit has been exceeded\", deactivate machine %s for the license, then run: %s", fingerprint, restart)
+		return
+	}
+	logStep("Releasing this host's license activation for the LXC")
+	released, err := newPluginReleases(key, opts.Version).deactivateMachine(ctx, &http.Client{Timeout: time.Minute}, fingerprint)
+	if err != nil {
+		logWarning("Could not release this host's license activation: %v. If the LXC reports \"Machine limit has been exceeded\", deactivate machine %s for the license, then run: %s", err, fingerprint, restart)
+		return
+	}
+	// The LXC activates on start; restart it only for the license freed.
+	if !released || opts.License != key {
+		return
+	}
+	if err = guestRun(ctx, opts.VMID, "systemctl", "restart", "ludus-admin", "ludus"); err == nil {
+		err = waitGuestHealthy(ctx, opts)
+	}
+	if err != nil {
+		logWarning("Released this host's license activation, but the LXC services did not restart cleanly: %v. Run: %s", err, restart)
+	}
 }
 
 // migrationDownloadKey returns the license key that authorizes plugin
@@ -454,7 +509,9 @@ func (m *Migration) guest(ctx context.Context, args ...string) error {
 func (m *Migration) push(ctx context.Context, source, destination string, mode os.FileMode) error {
 	return commandRun(ctx, "pct", "push", strconv.Itoa(m.CandidateVMID), source, destination, "--perms", fmt.Sprintf("%04o", mode.Perm()), "--user", "0", "--group", "0")
 }
-func migrationStaticFingerprint() (string, error) {
+
+// migrationStaticRoots are the exported Ludus files outside the database.
+func migrationStaticRoots() []string {
 	var roots []string
 	for _, name := range []string{"ranges", "users", "templates", "resources", "blueprints", "sources", "tls", "license.lic", "cert.pem", "key.pem", "config.yml", "install/root-api-key", "ansible/server-config.yml"} {
 		roots = append(roots, filepath.Join("/opt/ludus", name))
@@ -462,33 +519,61 @@ func migrationStaticFingerprint() (string, error) {
 	for _, name := range []string{".ssh", ".gitconfig", ".git-credentials"} {
 		roots = append(roots, filepath.Join("/home/ludus", name))
 	}
-	return migrationFingerprintPaths(roots)
+	return roots
+}
+func migrationStaticFingerprint() (string, error) {
+	return migrationFingerprintPaths(migrationStaticRoots())
 }
 func migrationFingerprintPaths(roots []string) (string, error) {
 	h := sha256.New()
+	if err := migrationWalkExport(roots, h); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// migrationCheckLinks reports every symbolic link under roots that the export
+// cannot copy, before the migration changes anything.
+func migrationCheckLinks(roots []string) error {
+	return migrationWalkExport(roots, nil)
+}
+
+// migrationWalkExport walks roots like migrationCopyTree, writing each
+// exported referent under its logical name to h when h is set. It visits
+// everything and then reports all links the export cannot copy together.
+func migrationWalkExport(roots []string, h io.Writer) error {
+	var problems []string
 	for _, root := range roots {
 		_, err := os.Lstat(root)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return "", err
+			return err
 		}
-		resolvedRoot, err := filepath.EvalSymlinks(root)
+		resolvedRoot, problem, err := migrationResolveLink(root, "")
 		if err != nil {
-			return "", err
+			return err
+		}
+		if problem != "" {
+			problems = append(problems, problem)
+			continue
 		}
 		// Match migrationCopyTree: fingerprint exported referents under their
 		// logical names, including symlinked roots, without escaping the tree.
 		ancestors := map[string]bool{}
 		var visit func(string, string) error
 		visit = func(from, logical string) error {
-			resolved, err := filepath.EvalSymlinks(from)
+			if migrationSkipISO(from) {
+				return nil
+			}
+			resolved, problem, err := migrationResolveLink(from, resolvedRoot)
 			if err != nil {
 				return err
 			}
-			if resolved != resolvedRoot && !strings.HasPrefix(resolved, resolvedRoot+string(os.PathSeparator)) {
-				return fmt.Errorf("migration symlink escapes source tree: %s", from)
+			if problem != "" {
+				problems = append(problems, problem)
+				return nil
 			}
 			st, err := os.Stat(resolved)
 			if err != nil {
@@ -496,11 +581,14 @@ func migrationFingerprintPaths(roots []string) (string, error) {
 			}
 			if st.IsDir() {
 				if ancestors[resolved] {
-					return fmt.Errorf("migration symlink cycle: %s", from)
+					problems = append(problems, migrationCycleProblem(from))
+					return nil
 				}
 				ancestors[resolved] = true
 				defer delete(ancestors, resolved)
-				fmt.Fprintf(h, "%s\x00directory\x00%d\x00", logical, st.Mode().Perm())
+				if h != nil {
+					fmt.Fprintf(h, "%s\x00directory\x00%d\x00", logical, st.Mode().Perm())
+				}
 				entries, err := os.ReadDir(resolved)
 				if err != nil {
 					return err
@@ -512,11 +600,17 @@ func migrationFingerprintPaths(roots []string) (string, error) {
 				}
 				return nil
 			}
+			if migrationSkipISO(resolved) {
+				return nil
+			}
 			if st.Mode()&os.ModeSocket != 0 && strings.Contains(from, "/.ansible/cp/") {
 				return nil
 			}
 			if !st.Mode().IsRegular() {
 				return fmt.Errorf("unsupported migration file type: %s", from)
+			}
+			if h == nil {
+				return nil
 			}
 			fmt.Fprintf(h, "%s\x00file\x00%d\x00%d\x00", logical, st.Mode().Perm(), st.Size())
 			file, err := os.Open(resolved)
@@ -527,18 +621,21 @@ func migrationFingerprintPaths(roots []string) (string, error) {
 			return errors.Join(copyErr, file.Close())
 		}
 		if err := visit(root, root); err != nil {
-			return "", err
+			return err
 		}
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	if len(problems) > 0 {
+		return &migrationLinkError{problems}
+	}
+	return nil
 }
 func (m *Migration) StageCandidateState(ctx context.Context) error {
 	before, err := migrationStaticFingerprint()
 	if err != nil {
 		return err
 	}
-	logStep("Exporting the Ludus state while the existing server stays online")
-	archive := filepath.Join(m.Directory, "state.tar.gz")
+	logStep("Exporting the Ludus state")
+	archive := filepath.Join(m.Directory, "state.tar")
 	if err = migrationResyncing(ctx, func() error { return exportMigrationState(archive, false, true, !m.Options.SkipChecks) }); err != nil {
 		return err
 	}
@@ -562,14 +659,14 @@ func (m *Migration) StageCandidateState(ctx context.Context) error {
 	if err = m.guest(ctx, "mv", "/opt/ludus/install/.bootstrap-complete", "/run/ludus-staged-bootstrap-complete"); err != nil {
 		return err
 	}
-	if err = m.push(ctx, archive, "/tmp/ludus-import.tar.gz", 0600); err != nil {
+	if err = m.push(ctx, archive, migrationGuestState, 0600); err != nil {
 		return err
 	}
 	logStep("Importing the Ludus state into the LXC")
-	if err = m.guest(ctx, migrationGuestBinary, "--import-state", "/tmp/ludus-import.tar.gz"); err != nil {
+	if err = m.guest(ctx, migrationGuestBinary, "--import-state", migrationGuestState); err != nil {
 		return err
 	}
-	if err = m.guest(ctx, "rm", "/tmp/ludus-import.tar.gz"); err != nil {
+	if err = m.guest(ctx, "rm", migrationGuestState); err != nil {
 		return err
 	}
 	if err = m.guest(ctx, "mv", "/run/ludus-staged-bootstrap-complete", "/opt/ludus/install/.bootstrap-complete"); err != nil {
@@ -648,17 +745,17 @@ func (m *Migration) Cutover(ctx context.Context) error {
 		return errors.New("Ludus files changed after the LXC state was staged; retry migration")
 	}
 	logStep("Copying the final database and WireGuard state into the LXC")
-	archive := filepath.Join(m.Directory, "final-state.tar.gz")
+	archive := filepath.Join(m.Directory, "final-state.tar")
 	if err = migrationWriteFinalState(archive, m.Info.DataDirectory, current.DataDirectory, "/etc/wireguard", "/var/lib/misc/dnsmasq.leases"); err != nil {
 		return err
 	}
-	if err = m.push(ctx, archive, "/tmp/ludus-final-state.tar.gz", 0600); err != nil {
+	if err = m.push(ctx, archive, migrationGuestFinalState, 0600); err != nil {
 		return err
 	}
 	if err = m.guest(ctx, "systemctl", "stop", "wg-quick@wg0"); err != nil {
 		return err
 	}
-	if err = m.guest(ctx, migrationGuestBinary, "--migration-final-import", "/tmp/ludus-final-state.tar.gz"); err != nil {
+	if err = m.guest(ctx, migrationGuestBinary, "--migration-final-import", migrationGuestFinalState); err != nil {
 		return err
 	}
 	if err = m.guest(ctx, "systemctl", "start", "wg-quick@wg0"); err != nil {

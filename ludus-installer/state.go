@@ -2,7 +2,6 @@ package main
 
 import (
 	"archive/tar"
-	"compress/gzip"
 	"crypto/sha256"
 	"crypto/tls"
 	"database/sql"
@@ -11,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/url"
 	"os"
 	"os/exec"
@@ -22,6 +22,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 
 	"github.com/pocketbase/pocketbase/tools/security"
@@ -229,22 +230,99 @@ func migrationStopped() error {
 	return nil
 }
 
+// migrationLinkError lists symbolic links the export cannot copy.
+type migrationLinkError struct{ Links []string }
+
+func (e *migrationLinkError) Error() string {
+	const shown = 20
+	var b strings.Builder
+	noun := "links"
+	if len(e.Links) == 1 {
+		noun = "link"
+	}
+	fmt.Fprintf(&b, "the migration cannot copy %d symbolic %s in the Ludus files:", len(e.Links), noun)
+	for i, link := range e.Links {
+		if i == shown {
+			fmt.Fprintf(&b, "\n  ... and %d more", len(e.Links)-shown)
+			break
+		}
+		b.WriteString("\n  " + link)
+	}
+	b.WriteString("\nRemove or correct each link, then run the installer again.")
+	return b.String()
+}
+
+func migrationLinkProblem(name, reason string) string {
+	if target, err := os.Readlink(name); err == nil {
+		return fmt.Sprintf("%s -> %s (%s)", name, target, reason)
+	}
+	return fmt.Sprintf("%s (%s)", name, reason)
+}
+
+// migrationResolveLink resolves name like the export does. problem describes
+// a link it cannot copy: one that loops, has no target, or leaves root (when
+// root is set). err reports any other failure.
+func migrationResolveLink(name, root string) (resolved, problem string, err error) {
+	resolved, err = filepath.EvalSymlinks(name)
+	if err != nil {
+		// EvalSymlinks names neither the link nor the reason for a loop.
+		_, statErr := os.Stat(name)
+		switch {
+		case errors.Is(statErr, syscall.ELOOP):
+			return "", migrationLinkProblem(name, "it loops back to itself"), nil
+		case errors.Is(statErr, fs.ErrNotExist) || errors.Is(statErr, syscall.ENOTDIR):
+			if _, lstatErr := os.Lstat(name); lstatErr == nil {
+				return "", migrationLinkProblem(name, "its target does not exist"), nil
+			}
+		}
+		return "", "", err
+	}
+	if root != "" && resolved != root && !strings.HasPrefix(resolved, root+string(os.PathSeparator)) {
+		return "", migrationLinkProblem(name, "it points outside "+root), nil
+	}
+	return resolved, "", nil
+}
+
+// migrationCycleProblem describes a directory the export reaches again
+// inside itself through a symbolic link.
+func migrationCycleProblem(name string) string {
+	return migrationLinkProblem(name, "it leads back into a directory that contains it")
+}
+
+// migrationSkipISO reports whether the export leaves out the entry at name:
+// ISO images are installation media, not Ludus state, and can be many
+// gigabytes. A directory with an ISO name is still exported.
+func migrationSkipISO(name string) bool {
+	if !strings.EqualFold(filepath.Ext(name), ".iso") {
+		return false
+	}
+	st, err := os.Stat(name)
+	return err != nil || !st.IsDir()
+}
+
 // Copy links as regular data only when their target stays within this source
 // tree. Archives never contain links, devices, or sockets. SSH control sockets
-// are ephemeral; all other unsupported file types are rejected.
+// are ephemeral; all other unsupported file types are rejected. ISO images
+// and links to them are left out.
 func migrationCopyTree(src, dst string) error {
-	root, err := filepath.EvalSymlinks(src)
+	root, problem, err := migrationResolveLink(src, "")
 	if err != nil {
 		return err
 	}
+	if problem != "" {
+		return &migrationLinkError{[]string{problem}}
+	}
 	var visit func(string, string, map[string]bool) error
 	visit = func(from, to string, ancestors map[string]bool) error {
-		resolved, err := filepath.EvalSymlinks(from)
+		if migrationSkipISO(from) {
+			return nil
+		}
+		resolved, problem, err := migrationResolveLink(from, root)
 		if err != nil {
 			return err
 		}
-		if resolved != root && !strings.HasPrefix(resolved, root+string(os.PathSeparator)) {
-			return fmt.Errorf("migration symlink escapes source tree: %s", from)
+		if problem != "" {
+			return &migrationLinkError{[]string{problem}}
 		}
 		st, err := os.Stat(resolved)
 		if err != nil {
@@ -252,7 +330,7 @@ func migrationCopyTree(src, dst string) error {
 		}
 		if st.IsDir() {
 			if ancestors[resolved] {
-				return fmt.Errorf("migration symlink cycle: %s", from)
+				return &migrationLinkError{[]string{migrationCycleProblem(from)}}
 			}
 			ancestors[resolved] = true
 			defer delete(ancestors, resolved)
@@ -269,6 +347,9 @@ func migrationCopyTree(src, dst string) error {
 				}
 			}
 			return os.Chmod(to, st.Mode().Perm())
+		}
+		if migrationSkipISO(resolved) {
+			return nil
 		}
 		if st.Mode()&os.ModeSocket != 0 && strings.Contains(from, "/.ansible/cp/") {
 			return nil
@@ -1089,7 +1170,8 @@ func exportMigrationState(destination string, infoOnly, live, checkVMs bool) (er
 			return err
 		}
 	}
-	stage, err := os.MkdirTemp("", "ludus-export-")
+	// Stage beside the archive on disk: /tmp is often a RAM-backed tmpfs.
+	stage, err := os.MkdirTemp(filepath.Dir(destination), ".ludus-export-")
 	if err != nil {
 		return err
 	}
@@ -1125,8 +1207,9 @@ func exportMigrationState(destination string, infoOnly, live, checkVMs bool) (er
 			os.Remove(destination)
 		}
 	}()
-	gz := gzip.NewWriter(out)
-	tw := tar.NewWriter(gz)
+	// The archive is only copied between local disks on this host, so
+	// compressing it costs single-core time without saving transfer time.
+	tw := tar.NewWriter(out)
 	err = filepath.Walk(stage, func(filename string, st os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -1163,9 +1246,6 @@ func exportMigrationState(destination string, infoOnly, live, checkVMs bool) (er
 		return err
 	}
 	if err = tw.Close(); err != nil {
-		return err
-	}
-	if err = gz.Close(); err != nil {
 		return err
 	}
 	if err = out.Sync(); err != nil {
@@ -1231,12 +1311,8 @@ func migrationExtract(archive, stage string) error {
 		return err
 	}
 	defer in.Close()
-	gz, err := gzip.NewReader(in)
-	if err != nil {
-		return err
-	}
-	defer gz.Close()
-	tr := tar.NewReader(gz)
+	// Truncation is caught by migrationValidateStage's complete file inventory.
+	tr := tar.NewReader(in)
 	seen := map[string]bool{}
 	for {
 		h, err := tr.Next()
@@ -1284,11 +1360,6 @@ func migrationExtract(archive, stage string) error {
 		if closeErr != nil {
 			return closeErr
 		}
-	}
-	// Consume the gzip trailer so truncation/checksum errors cannot be hidden
-	// behind tar's end-of-archive blocks.
-	if _, err := io.Copy(io.Discard, gz); err != nil {
-		return err
 	}
 	return nil
 }
@@ -1744,7 +1815,9 @@ func importMigrationState(archive string) error {
 	if err != nil {
 		return err
 	}
-	stage, err := os.MkdirTemp("", "ludus-import-")
+	// Stage on the appliance's disk: its /tmp is a tmpfs counted against the
+	// LXC's memory limit.
+	stage, err := os.MkdirTemp(migrationGuestScratch, "ludus-import-")
 	if err != nil {
 		return err
 	}

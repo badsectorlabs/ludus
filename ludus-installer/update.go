@@ -53,8 +53,8 @@ func updateMetadataVersion(filename, version string, expectedVMID int) error {
 	return atomicWriteFile(filename, append(data, '\n'), mode)
 }
 
-func safeGuestTemporary(filename, prefix string) bool {
-	if filepath.Dir(filename) != "/tmp" || !strings.HasPrefix(filepath.Base(filename), prefix) {
+func safeGuestTemporary(filename, directory, prefix string) bool {
+	if filepath.Dir(filename) != directory || !strings.HasPrefix(filepath.Base(filename), prefix) {
 		return false
 	}
 	suffix := strings.TrimPrefix(filepath.Base(filename), prefix)
@@ -106,7 +106,7 @@ func updateExisting(ctx context.Context, opts *Options) (resultErr error) {
 		return err
 	}
 	guestFile := strings.TrimSpace(string(output))
-	if !safeGuestTemporary(guestFile, "ludus-update.") {
+	if !safeGuestTemporary(guestFile, "/tmp", "ludus-update.") {
 		return errors.New("guest returned an unsafe update temporary path")
 	}
 	defer func() {

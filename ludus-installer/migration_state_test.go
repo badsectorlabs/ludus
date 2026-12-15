@@ -2,7 +2,6 @@ package main
 
 import (
 	"archive/tar"
-	"compress/gzip"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -62,13 +61,12 @@ func migrationTestTLS(t *testing.T, stage string) {
 
 func migrationTestArchive(t *testing.T, stage string) string {
 	t.Helper()
-	archive := filepath.Join(t.TempDir(), "state.tar.gz")
+	archive := filepath.Join(t.TempDir(), "state.tar")
 	out, err := os.Create(archive)
 	if err != nil {
 		t.Fatal(err)
 	}
-	gz := gzip.NewWriter(out)
-	tw := tar.NewWriter(gz)
+	tw := tar.NewWriter(out)
 	err = filepath.Walk(stage, func(filename string, st os.FileInfo, walkErr error) error {
 		if walkErr != nil || filename == stage {
 			return walkErr
@@ -95,7 +93,7 @@ func migrationTestArchive(t *testing.T, stage string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, closer := range []io.Closer{tw, gz, out} {
+	for _, closer := range []io.Closer{tw, out} {
 		if err := closer.Close(); err != nil {
 			t.Fatal(err)
 		}

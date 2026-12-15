@@ -79,11 +79,15 @@ func provisionInstall(ctx context.Context, opts *Options, inv *Inventory, migrat
 	}
 	defer api.client.CloseIdleConnections()
 	if migration != nil {
+		logStep("Staging the Ludus SDN networks and NAT forwarding")
 		if err := migration.StageNetworks(ctx); err != nil {
 			return err
 		}
-	} else if err := configureFreshSDN(ctx, opts, inv, api); err != nil {
-		return err
+	} else {
+		logStep("Configuring the Ludus SDN networks and NAT gateway")
+		if err := configureFreshSDN(ctx, opts, inv, api); err != nil {
+			return err
+		}
 	}
 
 	vmid := strconv.Itoa(opts.VMID)
@@ -124,7 +128,7 @@ func provisionInstall(ctx context.Context, opts *Options, inv *Inventory, migrat
 		if err := guestRun(ctx, opts.VMID, "systemctl", "restart", "ludus-admin", "ludus"); err != nil {
 			return err
 		}
-		logStep("Staging the LXC runtime while the existing server remains online (up to 5m)")
+		logStep("Staging the LXC runtime (up to 5m)")
 		if err := waitGuestBootstrap(ctx, opts, true); err != nil {
 			return err
 		}
@@ -156,10 +160,7 @@ func provisionInstall(ctx context.Context, opts *Options, inv *Inventory, migrat
 			return err
 		}
 	}
-	if err := waitProvision(ctx, 2*time.Minute, 2*time.Second, "Ludus API services did not become healthy; check journalctl -u ludus -u ludus-admin inside the LXC", func(ctx context.Context) error {
-		_, err := guestOutput(ctx, opts.VMID, guestInstaller, "--guest-health", "all", "--api-port", strconv.Itoa(opts.APIPort), "--admin-port", strconv.Itoa(opts.AdminPort))
-		return err
-	}); err != nil {
+	if err := waitGuestHealthy(ctx, opts); err != nil {
 		// ludus-admin exits when it cannot create the initial admin.
 		return errors.Join(err, initialAdminFailure(ctx, opts))
 	}
@@ -182,6 +183,7 @@ func provisionInstall(ctx context.Context, opts *Options, inv *Inventory, migrat
 			return err
 		}
 		committed = true
+		migrationReleaseActivation(ctx, opts)
 	}
 	if err := writeInstallMetadata(opts.VMID, opts.Version); err != nil {
 		return fmt.Errorf("Ludus is running, but host metadata could not be installed: %w", err)
@@ -195,6 +197,14 @@ func provisionInstall(ctx context.Context, opts *Options, inv *Inventory, migrat
 		}
 	}
 	return nil
+}
+
+// waitGuestHealthy waits for both Ludus API services inside the LXC.
+func waitGuestHealthy(ctx context.Context, opts *Options) error {
+	return waitProvision(ctx, 2*time.Minute, 2*time.Second, "Ludus API services did not become healthy; check journalctl -u ludus -u ludus-admin inside the LXC", func(ctx context.Context) error {
+		_, err := guestOutput(ctx, opts.VMID, guestInstaller, "--guest-health", "all", "--api-port", strconv.Itoa(opts.APIPort), "--admin-port", strconv.Itoa(opts.AdminPort))
+		return err
+	})
 }
 
 // ensureHostDependencies installs the host packages WireGuard forwarding needs:
@@ -480,12 +490,12 @@ func importGuestState(ctx context.Context, vmid int, source string) (resultErr e
 	if err := guestRun(ctx, vmid, "systemctl", "stop", "ludus-admin", "ludus"); err != nil {
 		return err
 	}
-	output, err := guestOutput(ctx, vmid, "mktemp", "/tmp/ludus-import.XXXXXXXX.tar.gz")
+	output, err := guestOutput(ctx, vmid, "mktemp", migrationGuestScratch+"/ludus-import.XXXXXXXX.tar")
 	if err != nil {
 		return err
 	}
 	filename := strings.TrimSpace(string(output))
-	if !safeGuestTemporary(filename, "ludus-import.") {
+	if !safeGuestTemporary(filename, migrationGuestScratch, "ludus-import.") {
 		return errors.New("guest returned an unsafe state-import temporary path")
 	}
 	defer func() {

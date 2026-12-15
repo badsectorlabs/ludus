@@ -29,6 +29,17 @@ for restoring customizations.
   installer adds it when missing; install it before an air-gapped migration.
 - Apply or discard pending Proxmox SDN changes before starting. Migration must
   not apply unrelated network edits.
+- Remove or correct symbolic links in the Ludus files (`/opt/ludus` and the
+  `ludus` user's SSH and Git credentials) that loop, point to a missing target,
+  or point outside their directory. Preflight lists every such link before the
+  host changes. For example, a role added from a local directory can contain an
+  `.ansible/roles/<role>` link that points back to itself.
+- ISO images (`*.iso` files) under `/opt/ludus` are not migrated, and neither
+  are the binaries and payloads kept in `/opt/ludus/previous-versions`. Copy any
+  ISO a role or template still needs into the same path inside the LXC after
+  migration. The state is staged uncompressed on disk: allow free space for
+  twice the remaining Ludus files in `/var/lib/ludus-migration` on the host,
+  and three times inside the LXC's root filesystem.
 
 The automated same-host path supports a **single-node Proxmox installation** or a
 **healthy, quorate Proxmox cluster** with an existing VXLAN Ludus SDN zone. The
@@ -56,6 +67,14 @@ ZIP (`ludus-enterprise_<version>.zip`) with `--enterprise-plugin`; online, that
 option replaces the download. If the Anti-Sandbox package cannot be downloaded,
 the migration continues with a warning; install it afterwards from
 **Resources → Plugins → Add plugin → Official**.
+
+The LXC is a new machine for the license. Once the migration is committed, the
+installer releases the host's license activation and restarts the LXC's Ludus
+services, so a license limited to one machine activates the LXC without manual
+steps. A license file (`license.lic`) needs no activation. Offline, or if the
+license server cannot be reached, the installer prints the host's machine
+fingerprint to deactivate for the license, and the command that restarts the
+LXC's services afterwards.
 
 ## Migrate on the existing Proxmox host
 
