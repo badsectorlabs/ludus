@@ -1,10 +1,43 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+func TestOfflineUpdateStagesLicensedEnterprisePlugin(t *testing.T) {
+	const executable = "enterprise binary"
+	archive := pluginPackageFixture(t, map[string]string{
+		"plugin.json":   pluginManifestFixture(enterprisePluginID),
+		"plugin":        executable,
+		"ui/index.html": "<html></html>",
+	})
+	stage := t.TempDir()
+	if err := stageUpdatePlugin(stage, archive); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(stage, enterprisePluginID, "approval.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got pluginApproval
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := pluginApproval{
+		Source: "licensed",
+		SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(executable))),
+		Level:  "system",
+		RunAs:  "root",
+	}
+	if got != want {
+		t.Fatalf("staged approval: got %+v, want %+v", got, want)
+	}
+}
 
 func TestOfflineUpdatePreservesSiteRouterAndAddsReleaseVariables(t *testing.T) {
 	for _, tt := range []struct{ name, setting, want string }{

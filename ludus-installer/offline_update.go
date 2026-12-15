@@ -35,12 +35,19 @@ func prepareOfflineUpdate() error {
 	if err := stageUpdateDefaults(root, "site", "server-config.yml"); err != nil {
 		return err
 	}
-	archive, err := readPluginPackage("ludus-enterprise.zip", enterprisePluginID)
+	if err := stageUpdatePlugin("site", "ludus-enterprise.zip"); err != nil {
+		return err
+	}
+	return atomicWriteFile("site/ports", []byte(fmt.Sprintf("%d %d\n", port, admin)), 0600)
+}
+
+func stageUpdatePlugin(stage, bundled string) error {
+	archive, manifest, err := readPluginPackage(bundled, enterprisePluginID)
 	if err != nil {
 		return err
 	}
 	defer archive.Close()
-	dir := filepath.Join("site", enterprisePluginID)
+	dir := filepath.Join(stage, enterprisePluginID)
 	for _, file := range archive.File {
 		target := filepath.Join(dir, file.Name)
 		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
@@ -53,7 +60,11 @@ func prepareOfflineUpdate() error {
 			return err
 		}
 	}
-	return atomicWriteFile("site/ports", []byte(fmt.Sprintf("%d %d\n", port, admin)), 0600)
+	approval, err := licensedApproval(manifest, filepath.Join(dir, manifest.Executable))
+	if err != nil {
+		return err
+	}
+	return atomicWriteFile(filepath.Join(dir, pluginApprovalFile), approval, 0644)
 }
 
 func stageUpdateDefaults(root, stage, bundled string) error {
