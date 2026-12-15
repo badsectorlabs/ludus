@@ -280,8 +280,7 @@ func refreshRangeVMData(e *core.RequestEvent, targetRange *models.Range, proxmox
 			return nil
 		})
 	}
-	_ = lookups.Wait() // the lookups log their failures and never return errors
-	records = slices.DeleteFunc(records, func(record *core.Record) bool { return record == nil })
+ 	_ = lookups.Wait() // the lookups log their failures and never return errors
 
 	rangeVMCount, err := replaceRangeVMs(e.App, targetRange.Id, records)
 	if err != nil {
@@ -379,27 +378,27 @@ func (c *guestAgentIPCache) get(key guestAgentIPKey, lookup func() string) strin
 	return ip
 }
 
-// replaceRangeVMs replaces the VM rows and VM count of the range with record
-// ID rangeRecordID in one transaction, and returns how many rows it saved.
+ // replaceRangeVMs atomically replaces the cached rows and returns the pool size.
+ // Keep one slot per Proxmox VM: even a nil or unsavable row must block deletion.
 // Refreshes run concurrently (polling requests, deploys). SQLite serializes
 // write transactions, so readers see either the previous or the new rows, and
 // two refreshes can no longer both insert after each other's delete.
 func replaceRangeVMs(pbApp core.App, rangeRecordID string, records []*core.Record) (int, error) {
-	count := 0
-	err := pbApp.RunInTransaction(func(tx core.App) error {
-		count = 0
+ 	count := len(records)
+ 	err := pbApp.RunInTransaction(func(tx core.App) error {
 		_, err := tx.DB().NewQuery("DELETE FROM vms WHERE range = {:range_id}").
 			Bind(dbx.Params{"range_id": rangeRecordID}).Execute()
 		if err != nil {
 			return errors.New("unable to clear VMs for range: " + err.Error())
 		}
-		for _, record := range records {
-			if err := tx.Save(record); err != nil {
-				logger.Error(fmt.Sprintf("Unable to add VM %s to database: %s", record.GetString("name"), err.Error()))
-				continue
-			}
-			count++
-		}
+ 		for _, record := range records {
+ 			if record == nil {
+ 				continue
+ 			}
+ 			if err := tx.Save(record); err != nil {
+ 				logger.Error(fmt.Sprintf("Unable to add VM %s to database: %s", record.GetString("name"), err.Error()))
+ 			}
+ 		}
 		// Only update the VM count here. Polling endpoints call this while deploys
 		// are running; saving the whole range record can overwrite a concurrent
 		// state transition such as DEPLOYING -> SUCCESS with a stale value.

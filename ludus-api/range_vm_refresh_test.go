@@ -12,8 +12,9 @@ import (
 
 	"ludusapi/models"
 
-	goproxmox "github.com/luthermonson/go-proxmox"
-	"github.com/pocketbase/pocketbase/core"
+ 	goproxmox "github.com/luthermonson/go-proxmox"
+ 	"github.com/pocketbase/dbx"
+ 	"github.com/pocketbase/pocketbase/core"
 )
 
 type fakeVM struct {
@@ -85,6 +86,10 @@ func (f *fakeProxmox) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"data":{"members":[%s]}}`, members)
 		return
 	}
+ 	if r.URL.Path == "/api2/json/nodes/pve/qemu" {
+ 		fmt.Fprint(w, `{"data":[]}`)
+ 		return
+ 	}
 	if match := fakeQemuPath.FindStringSubmatch(r.URL.Path); match != nil {
 		id, _ := strconv.Atoi(match[1])
 		vm, ok := f.vm(id)
@@ -188,6 +193,33 @@ func agentPath(id int) string {
 	return fmt.Sprintf("/api2/json/nodes/pve/qemu/%d/agent/network-get-interfaces", id)
 }
 
+ func TestRangeRefreshCountsVMsMissingFromCache(t *testing.T) {
+ 	f := newRefreshFixture(t, map[string][]fakeVM{"OWNER": {
+ 		{id: 201}, // Proxmox has not reported a name yet.
+ 		{id: 202, name: "OWNER-off"},
+ 	}})
+ 	f.pb.OnRecordCreateExecute("vms").BindFunc(func(e *core.RecordEvent) error {
+ 		return fmt.Errorf("cannot cache %s", e.Record.GetString("name"))
+ 	})
+ 
+ 	r := f.refresh(t, nil, 10)
+ 	if rows, err := f.pb.CountRecords("vms", dbx.HashExp{"range": r.Id}); err != nil || rows != 0 {
+ 		t.Fatalf("cached VM rows = %d, %v; want none", rows, err)
+ 	}
+ 	stored, err := f.pb.FindRecordById("ranges", r.Id)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+ 	if r.NumberOfVms() != 2 || stored.GetInt("numberOfVMs") != 2 {
+ 		t.Fatalf("VM count in memory = %d, stored = %d; want 2", r.NumberOfVms(), stored.GetInt("numberOfVMs"))
+ 	}
+ 
+ 	delete(f.proxmox.pools, "OWNER")
+ 	if got := f.refresh(t, nil, 10).NumberOfVms(); got != 0 {
+ 		t.Fatalf("VM count after emptying the pool = %d, want 0", got)
+ 	}
+ }
+ 
 // Requests that arrive while a range refresh is running wait for it instead
 // of querying Proxmox again, and each gets the refreshed VM count and pool.
 func TestRangeRefreshIsSharedByConcurrentRequests(t *testing.T) {
