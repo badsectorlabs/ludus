@@ -2,9 +2,11 @@ package main
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/base64"
 	"encoding/hex"
@@ -37,16 +39,46 @@ var pluginPackageModes = map[string]os.FileMode{
 	"ui/index.html":         0o644,
 }
 
+// pluginApprovalFile marks a package in the plugin store as installed by the
+// license flow; it matches ludus-api's pluginApproval (plugin_packages.go).
+// Without it Ludus treats the package as placed by root (source server): the
+// license does not gate it, and administrators cannot uninstall or update it.
+const pluginApprovalFile = "approval.json"
+
+type pluginApproval struct {
+	Source protocol.Source `json:"source"`
+	SHA256 string          `json:"sha256"`
+	Level  protocol.Level  `json:"level"`
+	RunAs  protocol.RunAs  `json:"runAs"`
+}
+
+// licensedApproval returns the approval.json the license flow writes for a
+// package with manifest and the executable at the given path.
+func licensedApproval(manifest protocol.Manifest, executable string) ([]byte, error) {
+	file, err := os.Open(executable)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return nil, err
+	}
+	approval, err := json.MarshalIndent(pluginApproval{Source: protocol.SourceLicensed, SHA256: hex.EncodeToString(hash.Sum(nil)), Level: manifest.Level, RunAs: manifest.RunAs}, "", "  ")
+	return append(approval, '\n'), err
+}
+
 // readPluginPackage validates the package ZIP of plugin id and returns its
-// entries in archive order. Executable payloads are never run here.
-func readPluginPackage(archive, id string) (*zip.ReadCloser, error) {
+// entries in archive order and its manifest. Executable payloads are never
+// run here.
+func readPluginPackage(archive, id string) (*zip.ReadCloser, protocol.Manifest, error) {
 	reader, err := zip.OpenReader(archive)
 	if err != nil {
-		return nil, fmt.Errorf("open %s plugin package: %w", id, err)
+		return nil, protocol.Manifest{}, fmt.Errorf("open %s plugin package: %w", id, err)
 	}
-	fail := func(err error) (*zip.ReadCloser, error) {
+	fail := func(err error) (*zip.ReadCloser, protocol.Manifest, error) {
 		reader.Close()
-		return nil, err
+		return nil, protocol.Manifest{}, err
 	}
 	var names []string
 	var manifest []byte
@@ -77,11 +109,11 @@ func readPluginPackage(archive, id string) (*zip.ReadCloser, error) {
 	if parsed.ID != id || parsed.Executable == "" {
 		return fail(fmt.Errorf("unexpected plugin package identity %q, want %q", parsed.ID, id))
 	}
-	return reader, nil
+	return reader, parsed, nil
 }
 
 func validatePluginPackage(archive, id string) error {
-	reader, err := readPluginPackage(archive, id)
+	reader, _, err := readPluginPackage(archive, id)
 	if err != nil {
 		return err
 	}
@@ -89,9 +121,11 @@ func validatePluginPackage(archive, id string) error {
 }
 
 // installGuestPluginPackage extracts the package on the host and replaces the
-// guest's root-owned package directory with it. Both services are stopped.
+// guest's root-owned package directory with it, as a licensed package like
+// one the license flow installs from the official catalog. Both services are
+// stopped.
 func installGuestPluginPackage(ctx context.Context, vmid int, id, archive string) error {
-	reader, err := readPluginPackage(archive, id)
+	reader, manifest, err := readPluginPackage(archive, id)
 	if err != nil {
 		return err
 	}
@@ -114,6 +148,15 @@ func installGuestPluginPackage(ctx context.Context, vmid int, id, archive string
 		if err := extractZipEntry(file, source); err != nil {
 			return err
 		}
+		if file.Name == protocol.ExecutableFile {
+			approval, err := licensedApproval(manifest, source)
+			if err != nil {
+				return err
+			}
+			if err := writeAtomic(filepath.Join(local, pluginApprovalFile), bytes.NewReader(approval), 0o600); err != nil {
+				return err
+			}
+		}
 		destination := path.Join(stage, file.Name)
 		if err := guestRun(ctx, vmid, "install", "-d", "-m", "0755", "-o", "0", "-g", "0", path.Dir(destination)); err != nil {
 			return err
@@ -122,6 +165,10 @@ func installGuestPluginPackage(ctx context.Context, vmid int, id, archive string
 		if err := pushGuestFile(ctx, vmid, source, destination, mode, "0", "0"); err != nil {
 			return err
 		}
+	}
+	// readPluginPackage requires the executable, so the approval exists.
+	if err := pushGuestFile(ctx, vmid, filepath.Join(local, pluginApprovalFile), path.Join(stage, pluginApprovalFile), "0644", "0", "0"); err != nil {
+		return err
 	}
 	if err := guestRun(ctx, vmid, "rm", "-rf", directory); err != nil {
 		return err

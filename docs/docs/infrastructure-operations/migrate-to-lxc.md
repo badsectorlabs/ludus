@@ -55,12 +55,22 @@ live ARP ownership on every participating node, including peers without an IPv4
 address on the NAT bridge. Stale neighbor-cache entries from a rolled-back
 attempt do not prevent a safe retry.
 
+Nothing on the host changes until you confirm. The installer's review page
+lists every change the migration will make to the host and cluster, in order:
+the management bridge, API token, SDN zone and VNets, NAT gateway, iptables
+forwarding and masquerade rules, range VM NIC moves, services stopped and
+disabled, and the boot-time forwarding service. Choose **Migrate** to start.
+With `--no-prompt`, the installer prints the same list and starts.
+
 If Enterprise is installed, the installer downloads the latest Enterprise
 package with the server's license key and extracts it root-owned into
 `/opt/ludus/plugins/ludus-enterprise/`. If the server also has the Anti-Sandbox
-plugin, its package is downloaded and installed the same way. Beta Ludus
-versions may select beta plugin packages; other versions use stable packages
-only. The legacy host's shared libraries are not copied into the new runtime.
+plugin, its package is downloaded and installed the same way. Both are installed
+as licensed plugins, exactly as if installed from the official plugin catalog:
+the license gates them, and Anti-Sandbox can be updated or uninstalled from
+**Resources → Plugins**. Beta Ludus versions may select beta plugin packages;
+other versions use stable packages only. The legacy host's shared libraries are
+not copied into the new runtime.
 
 For an offline migration, supply the matching target-release Enterprise package
 ZIP (`ludus-enterprise_<version>.zip`) with `--enterprise-plugin`; online, that

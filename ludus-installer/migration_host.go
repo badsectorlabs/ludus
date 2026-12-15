@@ -65,6 +65,8 @@ type Migration struct {
 	// their packages with the confirmed license key.
 	downloadEnterprise  bool
 	downloadAntisandbox bool
+	// Facts for the change list the administrator confirms.
+	hasConntrack, releasesLicense bool
 }
 
 func planMigration(ctx context.Context, opts *Options) (*Migration, error) {
@@ -120,8 +122,10 @@ func planMigration(ctx context.Context, opts *Options) (*Migration, error) {
 	if err != nil {
 		return nil, err
 	}
+	_, conntrackErr := exec.LookPath("conntrack")
 	m := &Migration{Options: opts, Info: info, Network: network, OriginalSDN: sdn, ChangedNICs: map[int]bool{}, Helpers: map[string]string{},
-		downloadEnterprise: downloadEnterprise, downloadAntisandbox: fileExists(migrationLegacyAntisandbox)}
+		downloadEnterprise: downloadEnterprise, downloadAntisandbox: fileExists(migrationLegacyAntisandbox),
+		hasConntrack: conntrackErr == nil, releasesLicense: legacyKey != "community" && !fileExists("/opt/ludus/license.lic")}
 	if opts.WireGuardEndpoint == "" {
 		opts.WireGuardEndpoint = info.WireguardEndpoint
 	}

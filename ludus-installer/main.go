@@ -131,6 +131,9 @@ func runInstaller(ctx context.Context, args []string) error {
 		if err := validateOptions(opts, inv); err != nil {
 			return err
 		}
+		if migration != nil {
+			fmt.Print(hostChangesText(migration.hostChanges(opts)))
+		}
 		result, err := runInstall(ctx, opts, inv, migration)
 		if err == nil {
 			fmt.Print(result.plain())
@@ -144,7 +147,7 @@ func runInstaller(ctx context.Context, args []string) error {
 	if !accepted {
 		return errCancelled
 	}
-	confirmed, dark, err := runInstallerForm(ctx, opts, inv)
+	confirmed, dark, err := runInstallerForm(ctx, opts, inv, migration)
 	if err != nil {
 		return err
 	}

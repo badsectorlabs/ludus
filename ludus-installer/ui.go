@@ -135,6 +135,9 @@ type installerFormModel struct {
 	noticeScroll                    int
 	errorText                       string
 	lastVMStorage                   string
+	// A host migration lists its changes on the review page.
+	migration   *Migration
+	hostChanges []hostChangeGroup
 }
 
 func newInstallerForm(opts *Options, inv *Inventory, width, height int) (*installerFormModel, error) {
@@ -464,6 +467,10 @@ func (m *installerFormModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, nil
 				}
 				m.review, m.action, m.reviewScroll = true, 0, 0
+				if m.migration != nil {
+					o := m.candidate()
+					m.hostChanges = m.migration.hostChanges(&o)
+				}
 				return m, tea.Batch(m.form.GetFocusedField().Blur(), m.flashSetting(index))
 			}
 			var suggestion tea.Cmd
@@ -518,7 +525,7 @@ func (m *installerFormModel) updateReview(msg tea.KeyPressMsg) (tea.Model, tea.C
 	case "home":
 		m.reviewScroll = 0
 	case "end":
-		m.reviewScroll = len(m.settingLines(m.reviewWidth(), -1, false))
+		m.reviewScroll = len(m.reviewLines(m.reviewWidth()))
 	case "enter", "space":
 		switch m.action {
 		case 0:
@@ -536,7 +543,7 @@ func (m *installerFormModel) updateReview(msg tea.KeyPressMsg) (tea.Model, tea.C
 			return m, tea.Quit
 		}
 	}
-	m.reviewScroll = max(0, min(m.reviewScroll, max(0, len(m.settingLines(m.reviewWidth(), -1, false))-m.reviewHeight())))
+	m.reviewScroll = max(0, min(m.reviewScroll, max(0, len(m.reviewLines(m.reviewWidth()))-m.reviewHeight())))
 	return m, nil
 }
 
@@ -692,21 +699,48 @@ func (m *installerFormModel) reviewWidth() int {
 }
 func (m *installerFormModel) reviewHeight() int { return max(1, m.height-11) }
 
+// reviewLines is the review page's content: a migration's host changes, then
+// the settings.
+func (m *installerFormModel) reviewLines(width int) []string {
+	settings := m.settingLines(width, -1, false)
+	if m.migration == nil {
+		return settings
+	}
+	title := lipgloss.NewStyle().Bold(true).Foreground(m.styles.Gold).Width(width)
+	var lines []string
+	add := func(text string) { lines = append(lines, strings.Split(text, "\n")...) }
+	for _, group := range m.hostChanges {
+		add(title.Render(group.Title))
+		for _, item := range group.Items {
+			add(lipgloss.JoinHorizontal(lipgloss.Top, "• ", lipgloss.NewStyle().Width(width-2).Render(item)))
+		}
+		lines = append(lines, "")
+	}
+	add(lipgloss.NewStyle().Width(width).Render(migrationRollbackNote))
+	lines = append(lines, "")
+	add(title.Render("Settings"))
+	return append(lines, settings...)
+}
+
 func (m *installerFormModel) reviewView() string {
 	width, room := m.reviewWidth(), m.reviewHeight()
-	lines := m.settingLines(width, -1, false)
+	lines := m.reviewLines(width)
 	offset := max(0, min(m.reviewScroll, max(0, len(lines)-room)))
 	content := strings.Join(lines[offset:min(len(lines), offset+room)], "\n")
 	content = lipgloss.NewStyle().Height(room).Render(content)
+	heading, labels := "Review installation", []string{"Back", "Cancel", "Install"}
+	if m.migration != nil {
+		heading, labels[2] = "Review the migration and its host changes", "Migrate"
+	}
 	var buttons []string
-	for i, label := range []string{"Back", "Cancel", "Install"} {
+	for i, label := range labels {
 		style := m.theme.Focused.BlurredButton
 		if m.action == i {
 			style = m.theme.Focused.FocusedButton
 		}
 		buttons = append(buttons, style.Render(label))
 	}
-	return m.styles.StatusHeader.Render("Review installation") + "\n\n" + content + "\n\n" +
+	return m.styles.StatusHeader.Render(heading) + "\n\n" + content + "\n\n" +
 		strings.Join(buttons, "  ") + "\n" + m.styles.Help.Width(width).Render("↑↓/PgUp/PgDn scroll; Tab/←→ select; Enter activates")
 }
 
@@ -750,7 +784,7 @@ func (m *installerFormModel) render() string {
 
 // runInstallerForm returns whether the user confirmed the installation and
 // whether the terminal reported a dark background, for later views.
-func runInstallerForm(ctx context.Context, opts *Options, inv *Inventory) (confirmed, dark bool, err error) {
+func runInstallerForm(ctx context.Context, opts *Options, inv *Inventory, migration *Migration) (confirmed, dark bool, err error) {
 	tty, width, height, err := openInstallerTTY()
 	if err != nil {
 		return false, true, err
@@ -760,6 +794,7 @@ func runInstallerForm(ctx context.Context, opts *Options, inv *Inventory) (confi
 	if err != nil {
 		return false, true, err
 	}
+	model.migration = migration
 	model.network.ctx = ctx
 	defer model.cancelNetworkSuggestion()
 	result, err := tea.NewProgram(model, tea.WithInput(tty), tea.WithOutput(tty), tea.WithContext(ctx)).Run()
